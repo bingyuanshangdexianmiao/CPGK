@@ -23,7 +23,8 @@ test('host sends individual clues and accepts only current authenticated actions
   });
   t.after(()=>{for(const key of ['game','Hooks','ui','sessionStorage','foundry','ChatMessage']) delete globalThis[key];});
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
-  undercover.init(); assert.equal(hooks.chatMessage(null,'/卧底'),false); await flush();
+  let enabled = true;
+  undercover.init({isEnabled:()=>enabled,start:()=>undercover.start()}); assert.equal(hooks.chatMessage(null,'/卧底'),false); await flush();
   assert.deepEqual(packet.map(d=>d.whisper),[['A'],['B'],['C']]);
   assert.equal(packet.filter(d=>d.content.includes('苹果')).length,1);
   assert.doesNotMatch(JSON.stringify(visible),/苹果|雪梨|civilianWord|spyWord/);
@@ -33,6 +34,8 @@ test('host sends individual clues and accepts only current authenticated actions
     hooks.createChatMessage({author:{id:sender},whisper:['GM'],getFlag:()=>({id:'board1',action,round,phase,turn,target,...override})},{},sender);
     await flush();
   };
+  enabled = false; await request('A','advance'); assert.equal(board().turn,0);
+  enabled = true;
   await request('C','advance');assert.equal(board().turn,0);
   await request('A','advance');await request('GM','advance',null,{turn:0});assert.equal(board().turn,1);
   await request('B','advance');await request('C','advance');assert.equal(board().phase,'voting');
