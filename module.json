@@ -3,9 +3,21 @@
   "title": "Cat‘s Party Games Kit",
   "description": "A modular collection of party games for Foundry Virtual Tabletop.",
   "version": "0.2.0",
-  "styles": ["styles/panel.css"],
-  "compatibility": { "minimum": "14", "maximum": "14" },
-  "authors": [{ "name": "bingyuanshangdexianmiao" }],
-  "esmodules": ["scripts/main.mjs"],
-  "url": "https://github.com/bingyuanshangdexianmiao/CPGK"
+  "styles": [
+    "styles/panel.css"
+  ],
+  "compatibility": {
+    "minimum": "14.352",
+    "maximum": "14"
+  },
+  "authors": [
+    {
+      "name": "bingyuanshangdexianmiao"
+    }
+  ],
+  "esmodules": [
+    "scripts/main.mjs"
+  ],
+  "url": "https://github.com/bingyuanshangdexianmiao/CPGK",
+  "socket": true
 }
