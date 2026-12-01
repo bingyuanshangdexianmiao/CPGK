@@ -1,0 +1,52 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { drawingGuessing } from '../scripts/features/drawing-guessing/index.mjs';
+
+test('text chat is discussion only; final submissions are validated privately', async t => {
+  const hooks = {};
+  const users = ['drawer', 'guess1', 'guess2', 'GM'].map(id => ({id,name:id,active:true,isGM:id==='GM'}));
+  users.get = id => users.find(user => user.id === id);
+  const documents = [];
+  const messages = {find: callback => documents.find(callback)};
+  const game = {user:users.get('GM'),users,messages,modules:{get:id=>id==='canvas-scribble'?{active:true}:null}};
+  let seq = 0;
+  Object.assign(globalThis, {
+    game,
+    Hooks:{on:(name,fn)=>hooks[name]=fn},
+    foundry:{utils:{escapeHTML:value=>String(value),randomID:()=>`round-${++seq}`},applications:{api:{DialogV2:{prompt:async()=>{
+      const form=new FormData();form.set('mode','text');form.set('drawer','drawer');return form;
+    }}}}},
+    ChatMessage:{create:async data=>{
+      const doc={id:`message-${documents.length}`,author:game.user,whisper:data.whisper??[],flags:data.flags??{},data,update:async patch=>{
+        const path=Object.keys(patch)[0].split('.').slice(1);
+        let target=doc.flags;
+        while(path.length>1){const key=path.shift();target=target[key]??=( {} );}
+        target[path[0]]=patch[Object.keys(patch)[0]];
+      },getFlag:(scope,key)=>doc.flags[scope]?.[key]};
+      documents.push(doc);return doc;
+    }},
+    window:{setTimeout:()=>0}
+  });
+  t.after(()=>{for(const key of ['game','Hooks','foundry','ChatMessage','window'])delete globalThis[key];});
+
+  drawingGuessing.init({isEnabled:()=>true});
+  await drawingGuessing.start();
+  const board=documents.find(message=>message.getFlag('CPGK','drawingGuessing'));
+  const secret=documents.find(message=>message.data.whisper?.includes('drawer')).data.content.match(/<h2>(.*?)<\/h2>/)[1];
+  const wrong=secret==='猫'?'雨伞':'猫';
+  assert.match(board.data.content,/聊天栏可自由讨论/);
+  const submit=async (sender,answer)=>{
+    hooks.createChatMessage({author:{id:sender},whisper:['GM'],getFlag:(scope,key)=>scope==='CPGK'&&key==='drawingGuessingRequest'?{id:'round-1',answer}:null},{},sender);
+    await new Promise(resolve=>setImmediate(resolve));
+  };
+
+  hooks.createChatMessage({user:'guess1',content:'火箭',getFlag:()=>null}, {}, 'guess1');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(board.getFlag('CPGK','drawingGuessing').submitted,[]);
+  await submit('guess1',wrong);
+  assert.deepEqual(board.getFlag('CPGK','drawingGuessing').submitted,['guess1']);
+  await submit('guess2',secret);
+  assert.equal(board.getFlag('CPGK','drawingGuessing').status,'solved');
+  assert.ok(documents.some(message=>message.data.whisper?.includes('guess1')));
+});
+
