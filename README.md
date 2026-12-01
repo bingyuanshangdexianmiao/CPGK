@@ -81,5 +81,5 @@
 1. 在 `scripts/features/<游戏名>/index.mjs` 编写独立功能。规则计算与 Foundry UI 分开，以便单独测试。
 2. 按[小游戏接入规范](docs/GAME-API.md)提供 `id`、`title`、`description`、`start()`。可选 `renderPanel` 扩展操作页，无需复制开关或启动按钮。
 3. 在 `scripts/features/index.mjs` 导入对象并放入 `features` 数组。数组顺序即调用顺序；入口 `scripts/main.mjs` 和公共生命周期无需修改。
-4. 在 `tests/` 添加测试，运行 `node --test`（推荐 Node.js 22+）。模组本身无需安装 npm 依赖或构建。
+4. 在 `tests/` 添加测试，运行 `node --test`（推荐 Node.js 22+）。涉及聊天文档同步时，再按[多客户端网络验收](docs/network-validation.md)验证可见性、负荷与操作延迟。模组本身无需安装 npm 依赖或构建。
 

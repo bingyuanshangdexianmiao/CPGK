@@ -45,8 +45,9 @@ function enqueueRoundTask(task) {
 function scheduleTimeout() {
   window.clearTimeout(timeoutHandle);
   if (!round || round.status !== 'active') return;
-  timeoutHandle = window.setTimeout(() => {
-    enqueueRoundTask(() => isEnabled() ? finishRound('timeout') : undefined);
+  const scheduled = round;
+  const handle = timeoutHandle = window.setTimeout(() => {
+    enqueueRoundTask(() => round === scheduled && handle === timeoutHandle && isEnabled() ? finishTimeout() : undefined);
   }, Math.max(0, round.expiresAt - Date.now()));
 }
 
@@ -54,7 +55,10 @@ function restoreRound() {
   if (!globalThis.game?.user?.isGM) return;
   try {
     const saved = JSON.parse(sessionStorage.getItem(storageKey()) ?? 'null');
-    if (!saved || saved.status !== 'active' || !game.messages.get(saved.boardId)) {
+    const message = saved && game.messages.get(saved.boardId);
+    const board = message && cardFlag(message);
+    if (!board || board.status !== 'active' || saved.status !== 'active' || board.id !== saved.id ||
+        saved.hostId !== game.user.id || board.hostId !== saved.hostId || message.author?.id !== saved.hostId) {
       sessionStorage.removeItem(storageKey());
       return;
     }
@@ -62,8 +66,7 @@ function restoreRound() {
     if (!isEnabled()) {
       round.pausedAt ??= Date.now();
       persistRound();
-    } else if (round.expiresAt <= Date.now() && !round.pausedAt) enqueueRoundTask(() => finishRound('timeout'));
-    else {
+    } else {
       if (round.pausedAt) {
         round.expiresAt += Date.now() - round.pausedAt;
         delete round.pausedAt;
@@ -77,7 +80,14 @@ function restoreRound() {
   }
 }
 
+let starting = false;
 async function start() {
+  if (starting) throw new Error('正在创建本轮。');
+  starting = true;
+  try { await createRound(); } finally { starting = false; }
+}
+
+async function createRound() {
   if (!game.user.isGM) throw new Error('只有 GM 可以开始本轮。');
   if (!game.modules?.get?.(MODULE_ID)?.active) throw new Error('请先安装并启用 CanvasScribble（canvas-scribble）。');
   if (round?.status === 'active') throw new Error('当前回合尚未结束，请先完成或等待本轮结束。');
@@ -91,7 +101,7 @@ async function start() {
     ok: { label: '开始本轮', callback: (_event, button) => new FormData(button.form) },
     rejectClose: false
   });
-  if (!form || !isEnabled()) return;
+  if (!form || !isEnabled() || !game.user.isGM) return;
   const drawerId = form.get('drawer');
   const drawer = game.users.get(drawerId);
   if (!drawer?.active || drawer.isGM) throw new Error('所选画手已离线，请重新开始。');
@@ -113,23 +123,25 @@ async function start() {
     flags: { [MODULE]: { [CARD]: { id, mode: form.get('mode'), drawerId, hostId: game.user.id, participants, submitted: [], status: 'active' } } }
   });
   round = { id, word, drawerId, hostId: game.user.id, boardId: board.id, participants, submitted: [], status: 'active', expiresAt: Date.now() + 90_000 };
+  // A host may disable the game while the board creation is in flight.
+  if (!isEnabled()) round.pausedAt = Date.now();
+  else scheduleTimeout();
   persistRound();
-  scheduleTimeout();
 }
 
-async function finishRound(status) {
-  if (!round || round.status !== 'active') return;
-  const finished = round;
-  const message = game.messages.get(finished.boardId);
-  if (message) {
-    await message.update({ [`flags.${MODULE}.${CARD}.status`]: status });
-  }
-  finished.status = status;
+function clearRound() {
   round = null;
   window.clearTimeout(timeoutHandle);
   persistRound();
-  if (status === 'timeout') await ChatMessage.create({ content: `本轮时间到，无人猜中。答案是「${escape(finished.word)}」。`, speaker: { alias: '你画我猜' } });
-  if (status === 'missed') await ChatMessage.create({ content: `所有玩家都已提交，本轮无人猜中。答案是「${escape(finished.word)}」。`, speaker: { alias: '你画我猜' } });
+}
+
+async function finishTimeout() {
+  if (!game.user.isGM || !isEnabled() || !round || round.status !== 'active') return;
+  const finished = round;
+  const message = game.messages.get(finished.boardId);
+  if (message) await message.update({ [`flags.${MODULE}.${CARD}.status`]: 'timeout' });
+  clearRound();
+  await ChatMessage.create({ content: `本轮时间到，无人猜中。答案是「${escape(finished.word)}」。`, speaker: { alias: '你画我猜' } });
 }
 
 async function receiveSubmission(message, sender) {
@@ -140,34 +152,38 @@ async function receiveSubmission(message, sender) {
   if (!player?.active || player.isGM || !round.participants.includes(sender) || round.submitted.includes(sender)) return;
   if (typeof request.answer !== 'string' || !request.answer.trim() || request.answer.length > 80) return;
 
-  round.submitted.push(sender);
-  const board = game.messages.find(item => cardFlag(item)?.id === round.id);
-  if (!board) {
-    round.submitted.pop();
+  const board = game.messages.get(round.boardId);
+  const card = board && cardFlag(board);
+  if (!card || board.author?.id !== game.user.id || card.hostId !== game.user.id || card.id !== round.id || card.status !== 'active' || card.submitted.includes(sender)) return;
+
+  const word = round.word;
+  const correct = normalizeAnswer(request.answer) === normalizeAnswer(word);
+  const submitted = [...card.submitted, sender];
+  const status = correct ? 'solved' : submitted.length === round.participants.length ? 'missed' : 'active';
+  const patch = { [`flags.${MODULE}.${CARD}.submitted`]: submitted };
+  if (status !== 'active') patch[`flags.${MODULE}.${CARD}.status`] = status;
+  // Commit the public progress and terminal state together. A failed update spends no local attempt.
+  await board.update(patch);
+  if (status === 'active') {
+    round.submitted = submitted;
+    persistRound();
+  } else clearRound();
+
+  if (correct) {
+    await ChatMessage.create({ content: `${escape(player.name)} 猜对了！答案是「${escape(word)}」。`, speaker: { alias: '你画我猜' } });
     return;
   }
   try {
-    await board.update({ [`flags.${MODULE}.${CARD}.submitted`]: round.submitted });
-  } catch (error) {
-    round.submitted.pop();
-    throw error;
+    await ChatMessage.create({ content: '本次最终答案不正确。', whisper: [sender], speaker: { alias: '你画我猜' } });
+  } finally {
+    if (status === 'missed') await ChatMessage.create({ content: `所有玩家都已提交，本轮无人猜中。答案是「${escape(word)}」。`, speaker: { alias: '你画我猜' } });
   }
-  persistRound();
-
-  const correct = normalizeAnswer(request.answer) === normalizeAnswer(round.word);
-  if (correct) {
-    const answer = round.word;
-    await finishRound('solved');
-    await ChatMessage.create({ content: `${escape(player.name)} 猜对了！答案是「${escape(answer)}」。`, speaker: { alias: '你画我猜' } });
-    return;
-  }
-  await ChatMessage.create({ content: '本次最终答案不正确。', whisper: [sender], speaker: { alias: '你画我猜' } });
-  if (round.submitted.length === round.participants.length) await finishRound('missed');
 }
 
 function renderAnswerArea(message, element) {
   const board = cardFlag(message);
-  if (!board || !board.participants.includes(game.user.id)) return;
+  const host = board && game.users.get(board.hostId);
+  if (!host?.isGM || message.author?.id !== host.id || !board.participants.includes(game.user.id)) return;
   const area = document.createElement('form');
   area.className = 'cpgk-answer-submit';
   const label = document.createElement('label');
@@ -204,7 +220,10 @@ function renderAnswerArea(message, element) {
   area.addEventListener('submit', async event => {
     event.preventDefault();
     const answer = input.value.trim();
-    if (!answer || !isEnabled()) return;
+    const current = cardFlag(message);
+    if (!answer || submit.disabled || !isEnabled() || !host.active || !host.isGM ||
+        current?.id !== board.id || current.hostId !== host.id || current.status !== 'active' ||
+        !current.participants.includes(game.user.id) || current.submitted.includes(game.user.id)) return;
     submit.disabled = true;
     try {
       await ChatMessage.create({
@@ -242,7 +261,11 @@ export const drawingGuessing = {
   },
   init(context) {
     isEnabled = context.isEnabled;
-    Hooks.on('createChatMessage', (message, _options, sender) => enqueueRoundTask(() => receiveSubmission(message, sender)));
+    Hooks.on('createChatMessage', (message, _options, sender) => {
+      // Ordinary discussion and other games' chat traffic never enter the round queue.
+      if (!round || !game.user.isGM || !requestFlag(message) || !isEnabled()) return;
+      enqueueRoundTask(() => receiveSubmission(message, sender));
+    });
     Hooks.on('renderChatMessageHTML', (message, element) => renderAnswerArea(message, element));
   },
   ready: restoreRound

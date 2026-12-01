@@ -3,7 +3,8 @@ import { speakers } from './rules.mjs';
 // Only this projection is attached to a public chat document. Never spread the host state here.
 export function board(state) {
   return { round: state.round, turn: state.turn, phase: state.phase, mode: state.mode ?? 'voice',
-    runoff: state.runoff ? [...state.runoff] : null, alive: [...state.alive], voted: Object.keys(state.votes) };
+    runoff: state.runoff ? [...state.runoff] : null, alive: [...state.alive], voted: Object.keys(state.votes),
+    ...(state.phase === 'voting' ? {liveProgress:true} : {}) };
 }
 export const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export function summary(s, name) {
@@ -22,7 +23,7 @@ export function summary(s, name) {
   if (s.phase === 'finished') rows.push(`${s.winner === 'spy' ? '卧底' : '平民'}胜利！卧底：${n(s.spy)}。`);
   else {
     rows.push(`第 ${s.round} 轮${s.runoff ? ' · 平票加赛' : ''} · ${s.mode === 'text' ? '文字' : '语音'}发言顺序：${order.map(n).join(' → ')}`);
-    rows.push(s.phase === 'speaking' ? `请 ${n(order[s.turn])} 描述自己的词，不要说出原词。` : `请所有存活玩家${s.runoff ? '从加赛候选人中' : ''}投给你怀疑的其他玩家。已收到 ${Object.keys(s.votes).length}/${s.alive.length} 票。`);
+    rows.push(s.phase === 'speaking' ? `请 ${n(order[s.turn])} 描述自己的词，不要说出原词。` : `请所有存活玩家${s.runoff ? '从加赛候选人中' : ''}投给你怀疑的其他玩家。`);
   }
   return rows.map(r => `<p>${r}</p>`).join('');
 }
