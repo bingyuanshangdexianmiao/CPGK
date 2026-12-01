@@ -1,0 +1,43 @@
+// Foundry-independent game state; reducers never mutate the supplied snapshot.
+export function createGame(ids, civilianWord, spyWord) {
+  if (!Array.isArray(ids) || ids.length < 3) throw new Error('At least three players are required');
+  civilianWord = civilianWord?.trim(); spyWord = spyWord?.trim();
+  if (!civilianWord || !spyWord || civilianWord === spyWord) throw new Error('请输入两个不同的非空提示词。');
+  const roster = [...ids];
+  if (roster.some(id => typeof id !== 'string' || !id.trim()) || new Set(roster).size !== roster.length) {
+    throw new Error('Player IDs must be distinct nonempty strings');
+  }
+  return {
+    ids: roster, alive: [...roster], spy: roster[Math.floor(Math.random() * roster.length)],
+    civilianWord, spyWord, round: 1, turn: 0, phase: 'speaking', votes: {}, winner: null, lastResult: null
+  };
+}
+
+export function advance(state) {
+  if (state.phase !== 'speaking') throw new Error('Not in the speaking phase');
+  if (state.turn + 1 < state.alive.length) return { ...state, turn: state.turn + 1 };
+  return { ...state, phase: 'voting', turn: 0 };
+}
+
+export function vote(state, voter, target) {
+  if (state.phase !== 'voting') throw new Error('Not in the voting phase');
+  if (!state.alive.includes(voter) || !state.alive.includes(target)) throw new Error('Both players must be alive');
+  if (voter === target) throw new Error('Players cannot vote for themselves');
+  if (Object.hasOwn(state.votes, voter)) throw new Error('Player has already voted');
+
+  const votes = { ...state.votes, [voter]: target };
+  if (Object.keys(votes).length < state.alive.length) return { ...state, votes };
+
+  const counts = Object.fromEntries(state.alive.map(id => [id, 0]));
+  for (const id of Object.values(votes)) counts[id]++;
+  const max = Math.max(...Object.values(counts));
+  const leaders = state.alive.filter(id => counts[id] === max);
+  const eliminated = leaders.length === 1 ? leaders[0] : null;
+  const alive = state.alive.filter(id => id !== eliminated);
+  const winner = eliminated === state.spy ? 'civilian' : alive.length === 2 ? 'spy' : null;
+  return {
+    ...state, alive, lastResult: { eliminated, counts, round: state.round }, winner,
+    phase: winner ? 'finished' : 'speaking', round: winner ? state.round : state.round + 1,
+    turn: 0, votes: {}
+  };
+}
