@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, advance, vote } from '../scripts/features/undercover/rules.mjs';
+import { createGame, speakers, advance, vote } from '../scripts/features/undercover/rules.mjs';
 
 const game = (ids = ['a', 'b', 'c', 'd']) => createGame(ids, '苹果', '梨');
 
 function openBallot(state) {
-  for (const [i, id] of state.alive.entries()) {
+  for (const [i, id] of speakers(state).entries()) {
     assert.equal(state.phase, 'speaking');
     assert.equal(state.turn, i);
-    assert.equal(state.alive[state.turn], id);
+    assert.equal(speakers(state)[state.turn], id);
     state = advance(state);
   }
   assert.equal(state.phase, 'voting');
@@ -28,7 +28,7 @@ test('setup copies the roster in order and each position can be the one spy', t 
     random.mock.mockImplementation(() => (i + 0.5) / ids.length);
     const state = game(ids);
     assert.deepEqual(state, { ids, alive: ids, spy: id, civilianWord: '苹果', spyWord: '梨', round: 1,
-      turn: 0, phase: 'speaking', votes: {}, lastResult: null, winner: null });
+      turn: 0, phase: 'speaking', votes: {}, runoff: null, lastResult: null, winner: null });
     assert.notEqual(ids, state.ids);
     assert.notEqual(ids, state.alive);
   }
@@ -57,18 +57,46 @@ test('speaking and voting are separate phases; only a first valid ballot is reco
   assert.deepEqual(voting.votes, {});
 });
 
-test('a tied highest count eliminates nobody, clears votes, and starts round two', () => {
-  let state = openBallot(game());
-  state = vote(vote(vote(state, 'a', 'b'), 'b', 'a'), 'c', 'b');
+function tiedBallot() {
+  let state = openBallot({ ...game(), spy: 'c' });
+  state = vote(vote(vote(state, 'a', 'c'), 'b', 'd'), 'c', 'd');
   const before = structuredClone(state);
-  const next = vote(state, 'd', 'a');
+  const next = vote(state, 'd', 'c');
   assert.deepEqual(state, before);
-  assert.deepEqual(next.lastResult, { eliminated: null, round: 1, counts: { a: 2, b: 2, c: 0, d: 0 } });
-  assert.deepEqual(next.alive, next.ids);
-  assert.deepEqual(next.votes, {});
-  assert.equal(next.round, 2);
-  assert.equal(next.winner, null);
-  assert.equal(vote(openBallot(next), 'a', 'b').phase, 'voting');
+  return next;
+}
+
+test('a tie starts candidate speeches in the same round; every survivor votes on those candidates', () => {
+  const tied = tiedBallot();
+  assert.deepEqual(tied.lastResult, { round: 1, counts: { a: 0, b: 0, c: 2, d: 2 }, eliminated: null });
+  assert.deepEqual(tied.alive, tied.ids);
+  assert.deepEqual(tied.votes, {});
+  assert.deepEqual(tied.runoff, ['c', 'd']);
+  assert.deepEqual(speakers(tied), ['c', 'd']);
+  assert.equal(tied.round, 1);
+  let state = openBallot(tied);
+  assert.throws(() => vote(state, 'a', 'b'));
+  assert.throws(() => vote(state, 'c', 'c'));
+  state = vote(vote(state, 'c', 'd'), 'd', 'c');
+  assert.equal(state.phase, 'voting');
+  state = vote(vote(state, 'a', 'c'), 'b', 'c');
+  assert.deepEqual(state.lastResult, { round: 1, counts: { a: 0, b: 0, c: 3, d: 1 }, eliminated: 'c' });
+  assert.equal(state.winner, 'civilian');
+  assert.equal(state.phase, 'finished');
+  assert.equal(state.runoff, null);
+});
+
+test('a second tie skips elimination and restores all speakers and targets next round', () => {
+  let state = openBallot(tiedBallot());
+  for (const [id, target] of [['a', 'd'], ['b', 'c'], ['c', 'd'], ['d', 'c']]) state = vote(state, id, target);
+  assert.deepEqual(state.lastResult, { round: 1, counts: { a: 0, b: 0, c: 2, d: 2 }, eliminated: null });
+  assert.equal(state.round, 2);
+  assert.equal(state.winner, null);
+  assert.equal(state.runoff, null);
+  assert.deepEqual(state.alive, state.ids);
+  assert.deepEqual(speakers(state), state.alive);
+  assert.deepEqual(state.votes, {});
+  assert.equal(vote(openBallot(state), 'c', 'a').phase, 'voting');
 });
 
 test('eliminating a civilian preserves speaker order, excludes dead players, then spy wins at two', () => {

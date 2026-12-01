@@ -9,19 +9,24 @@ export function createGame(ids, civilianWord, spyWord) {
   }
   return {
     ids: roster, alive: [...roster], spy: roster[Math.floor(Math.random() * roster.length)],
-    civilianWord, spyWord, round: 1, turn: 0, phase: 'speaking', votes: {}, winner: null, lastResult: null
+    civilianWord, spyWord, round: 1, runoff: null, turn: 0, phase: 'speaking', votes: {}, winner: null, lastResult: null
   };
+}
+
+export function speakers(state) {
+  return state.runoff ?? state.alive;
 }
 
 export function advance(state) {
   if (state.phase !== 'speaking') throw new Error('Not in the speaking phase');
-  if (state.turn + 1 < state.alive.length) return { ...state, turn: state.turn + 1 };
+  if (state.turn + 1 < speakers(state).length) return { ...state, turn: state.turn + 1 };
   return { ...state, phase: 'voting', turn: 0 };
 }
 
 export function vote(state, voter, target) {
   if (state.phase !== 'voting') throw new Error('Not in the voting phase');
   if (!state.alive.includes(voter) || !state.alive.includes(target)) throw new Error('Both players must be alive');
+  if (state.runoff && !state.runoff.includes(target)) throw new Error('Target must be a runoff candidate');
   if (voter === target) throw new Error('Players cannot vote for themselves');
   if (Object.hasOwn(state.votes, voter)) throw new Error('Player has already voted');
 
@@ -33,10 +38,14 @@ export function vote(state, voter, target) {
   const max = Math.max(...Object.values(counts));
   const leaders = state.alive.filter(id => counts[id] === max);
   const eliminated = leaders.length === 1 ? leaders[0] : null;
+  const lastResult = { round: state.round, counts, eliminated };
+  if (eliminated === null && !state.runoff) {
+    return { ...state, runoff: leaders, lastResult, phase: 'speaking', turn: 0, votes: {} };
+  }
   const alive = state.alive.filter(id => id !== eliminated);
   const winner = eliminated === state.spy ? 'civilian' : alive.length === 2 ? 'spy' : null;
   return {
-    ...state, alive, lastResult: { eliminated, counts, round: state.round }, winner,
+    ...state, alive, runoff: null, lastResult, winner,
     phase: winner ? 'finished' : 'speaking', round: winner ? state.round : state.round + 1,
     turn: 0, votes: {}
   };
