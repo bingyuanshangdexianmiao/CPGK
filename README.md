@@ -15,6 +15,10 @@ GM 在聊天框输入 `/卧底`，勾选至少三名在线玩家并填写两个�
 - 卧底出局时平民胜；卧底存活且仅剩两人时卧底胜。终局揭晓身份和两组词。
 - 主持人须保持在线。刷新原标签页可继续；关闭标签页或换浏览器不能接管旧局。玩家中途掉线可用原账号回来投票。若无法继续，GM 再次输入 `/卧底` 可提前结束本局，然后重新开局。
 
+## 你画我猜
+
+此小游戏依赖 [CanvasScribble（随绘幕布）](https://github.com/kagangtuya-star/fvtt-canvas-scribble)，模块 ID 为 `canvas-scribble`。请安装并启用该模组；未启用时「模块管理」会禁用本游戏开关，无法启动。GM 从主面板启动游戏、选择文字或语音模式并指定画手，题目会私聊给画手。文字模式允许在聊天栏自由讨论；语音模式由玩家自行语音讨论。两种模式都必须在聊天卡片的独立答案提交区提交一次最终答案，普通聊天不参与判定。画手用 CanvasScribble 绘图。CPGK 不接入语音。
+
 ## 本地启用
 
 在 Foundry 用户数据的 `Data/modules` 下运行 `git clone https://github.com/bingyuanshangdexianmiao/CPGK.git CPGK`。已有此开发目录时无需克隆。重启 Foundry，在世界的「管理模组」中勾选 **Cat‘s Party Games Kit** 并保存。此版本不提供清单 URL 一键安装。
@@ -25,3 +29,4 @@ GM 在聊天框输入 `/卧底`，勾选至少三名在线玩家并填写两个�
 2. 按[小游戏接入规范](docs/GAME-API.md)提供 `id`、`title`、`description`、`start()`。可选 `renderPanel` 扩展操作页，无需复制开关或启动按钮。
 3. 在 `scripts/features/index.mjs` 导入对象并放入 `features` 数组。数组顺序即调用顺序；入口 `scripts/main.mjs` 和公共生命周期无需修改。
 4. 在 `tests/` 添加测试，运行 `node --test`（推荐 Node.js 22+）。模组本身无需安装 npm 依赖或构建。
+
