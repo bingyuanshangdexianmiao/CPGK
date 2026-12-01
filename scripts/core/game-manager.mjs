@@ -10,7 +10,8 @@ export function createGameManager(features, refresh) {
   }
   const get = id => { if (!games.has(id)) throw new Error(`未知小游戏：${id}`); return games.get(id); };
   const key = id => `enabled-${get(id).id}`;
-  const isEnabled = id => game.settings.get(MODULE,key(id));
+  const isAvailable = id => get(id).isAvailable?.() !== false;
+  const isEnabled = id => isAvailable(id) && game.settings.get(MODULE,key(id));
   const gm = () => { if (!game.user.isGM) throw new Error('只有 GM 可以执行此操作。'); };
   const start = async id => {
     gm(); if (!isEnabled(id)) throw new Error('小游戏已关闭。');
@@ -20,11 +21,12 @@ export function createGameManager(features, refresh) {
     isEnabled, start,
     async setEnabled(id,value) {
       gm(); if (typeof value !== 'boolean') throw new TypeError('开关必须是布尔值。');
+      if (!isAvailable(id)) throw new Error('缺少此小游戏所需的依赖模组。');
       await game.settings.set(MODULE,key(id),value);
     },
     init() {
       for (const f of games.values()) {
-        game.settings.register(MODULE,key(f.id),{name:f.title,scope:'world',config:false,type:Boolean,default:true,
+        game.settings.register(MODULE,key(f.id),{name:f.title,scope:'world',config:false,type:Boolean,default:isAvailable(f.id),
           onChange:value => { refresh(); f.onEnabledChange?.(value); }});
         f.init?.({isEnabled:()=>isEnabled(f.id), start:()=>start(f.id)});
       }
@@ -32,3 +34,4 @@ export function createGameManager(features, refresh) {
     ready() { for (const f of games.values()) f.ready?.(); }
   };
 }
+

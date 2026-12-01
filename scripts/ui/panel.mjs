@@ -74,13 +74,15 @@ function createPanel(games, {isEnabled, setEnabled, start}) {
           const checkbox = element('input');
           checkbox.type = 'checkbox';
           checkbox.checked = isEnabled(entry.id);
+          const available = entry.isAvailable?.() !== false;
+          checkbox.disabled = !available;
           checkbox.addEventListener('change', async () => {
             checkbox.disabled = true;
             try { if (game.user.isGM) await setEnabled(entry.id, checkbox.checked); }
             catch (error) { report(error); }
             finally { checkbox.checked = isEnabled(entry.id); checkbox.disabled = false; await refreshPanel(); }
           });
-          label.append(checkbox, element('span', entry.title));
+          label.append(checkbox, element('span', available ? entry.title : `${entry.title}（缺少依赖模组）`));
           detail.append(label);
         }
       } else if (current) {
@@ -130,3 +132,4 @@ export function installPanel(games, api) {
     return false;
   });
 }
+
