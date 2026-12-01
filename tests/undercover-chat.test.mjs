@@ -3,21 +3,21 @@ import assert from 'node:assert/strict';
 import { undercover } from '../scripts/features/undercover/index.mjs';
 
 // Exercise the Foundry boundary without connecting to or modifying a live world.
-test('host sends individual clues and accepts only current authenticated actions on the board', async t => {
+for (const mode of ['text','voice']) test(`${mode}: turn validation, private clues and optional elimination whisper`, async t => {
   const hooks = {}, messages = new Map(), storage = new Map(), errors = [];
   const users = ['A','B','C','GM'].map(id => ({id,name:id,active:true,isGM:id==='GM'}));
   users.get = id => users.find(u=>u.id===id);
-  let packet, visible;
+  let packet, visible; const reveals=[];
   const form = new FormData();
   for (const id of ['A','B','C']) form.append('players',id);
-  form.append('civilian','雪梨'); form.append('spy','苹果');
+  form.append('mode',mode); form.append('civilian','雪梨'); form.append('spy','苹果');
   Object.assign(globalThis, {
     game:{user:users.get('GM'),users,world:{id:'test'},messages},
     Hooks:{on:(event,fn)=>hooks[event]=fn}, ui:{notifications:{error:e=>errors.push(e)}},
     sessionStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},
-    foundry:{applications:{api:{DialogV2:{prompt:async()=>form}}}},
+    foundry:{applications:{api:{DialogV2:{prompt:async()=>form, confirm:async()=>mode === 'voice'}}}},
     ChatMessage:{createDocuments:async docs=>{packet=docs;},create:async data=>{
-      visible=data; const msg={id:'board1',update:async patch=>{visible.content=patch.content;visible.flags.CPGK.undercoverBoard=patch['flags.CPGK.undercoverBoard'];}};
+      if (data.whisper) { reveals.push(data); return; } visible=data; const msg={id:'board1',update:async patch=>{visible.content=patch.content;visible.flags.CPGK.undercoverBoard=patch['flags.CPGK.undercoverBoard'];}};
       messages.set(msg.id,msg);return msg;
     }}
   });
@@ -37,10 +37,14 @@ test('host sends individual clues and accepts only current authenticated actions
   enabled = false; await request('A','advance'); assert.equal(board().turn,0);
   enabled = true;
   await request('C','advance');assert.equal(board().turn,0);
-  await request('A','advance');await request('GM','advance',null,{turn:0});assert.equal(board().turn,1);
-  await request('B','advance');await request('C','advance');assert.equal(board().phase,'voting');
+  if (mode === 'text') { await request('A','advance'); assert.equal(board().turn,0); await request('A','speak',null,{text:'<热带>'}); assert.match(visible.content,/&lt;热带&gt;/); } else await request('A','advance');
+  await request('GM','advance',null,{turn:0});assert.equal(board().turn,1);
+  await request('GM','advance');await request('GM','advance');assert.equal(board().phase,'voting');
   await request('A','vote','A');assert.deepEqual(board().voted,[]);
   await request('A','vote','B');await request('A','vote','C');assert.deepEqual(board().voted,['A']);
   await request('B','vote','A');await request('C','vote','B');
   assert.equal(board().phase,'finished');assert.match(visible.content,/胜利/);assert.deepEqual(errors,[]);
+  assert.doesNotMatch(JSON.stringify(visible),/雪梨|苹果/);
+  assert.deepEqual(reveals.map(m=>m.whisper), mode === 'voice' ? [['B']] : []);
+  if (reveals.length) assert.match(reveals[0].content,/A：.*B：.*C：/);
 });
