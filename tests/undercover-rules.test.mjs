@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, speakers, advance, vote } from '../scripts/features/undercover/rules.mjs';
+import { createGame, speakers, advance, vote, abstain } from '../scripts/features/undercover/rules.mjs';
 
 const game = (ids = ['a', 'b', 'c', 'd']) => createGame(ids, '苹果', '梨');
 
@@ -119,6 +119,40 @@ test('eliminating a civilian preserves speaker order, excludes dead players, the
   assert.equal(end.lastResult.round, 2);
   assert.throws(() => advance(end));
   assert.throws(() => vote(end, start.spy, civilians[2]));
+});
+
+test('abstain records null and a full abstention skips directly to the next round', () => {
+  let state = openBallot(game());
+  for (const id of state.alive) state = abstain(state, id);
+  assert.equal(state.phase, 'speaking');
+  assert.equal(state.round, 2);
+  assert.deepEqual(state.lastResult, {
+    round: 1,
+    counts: { a: 0, b: 0, c: 0, d: 0 },
+    eliminated: null,
+    noVotes: true
+  });
+  assert.equal(state.runoff, null);
+  assert.deepEqual(state.votes, {});
+});
+
+test('partial abstention still counts valid votes and can eliminate a player', () => {
+  let state = openBallot({ ...game(), spy: 'd' });
+  state = abstain(state, 'a');
+  state = vote(state, 'b', 'c');
+  state = vote(state, 'c', 'b');
+  state = vote(state, 'd', 'b');
+  assert.equal(state.lastResult.eliminated, 'b');
+  assert.deepEqual(state.lastResult.counts, { a: 0, b: 2, c: 1, d: 0 });
+});
+
+test('abstain validates phase, liveness, and duplicate ballots', () => {
+  const start = game();
+  assert.throws(() => abstain(start, 'a'));
+  let state = openBallot(start);
+  state = abstain(state, 'a');
+  assert.throws(() => abstain(state, 'a'));
+  assert.throws(() => abstain(state, '?'));
 });
 
 test('eliminating the spy wins even when exactly two remain; object-key IDs count normally', () => {

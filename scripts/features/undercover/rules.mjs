@@ -23,18 +23,14 @@ export function advance(state) {
   return { ...state, phase: 'voting', turn: 0 };
 }
 
-export function vote(state, voter, target) {
-  if (state.phase !== 'voting') throw new Error('Not in the voting phase');
-  if (!state.alive.includes(voter) || !state.alive.includes(target)) throw new Error('Both players must be alive');
-  if (state.runoff && !state.runoff.includes(target)) throw new Error('Target must be a runoff candidate');
-  if (voter === target) throw new Error('Players cannot vote for themselves');
-  if (Object.hasOwn(state.votes, voter)) throw new Error('Player has already voted');
-
-  const votes = { ...state.votes, [voter]: target };
-  if (Object.keys(votes).length < state.alive.length) return { ...state, votes };
-
+function resolveBallot(state, votes) {
   const counts = Object.fromEntries(state.alive.map(id => [id, 0]));
-  for (const id of Object.values(votes)) counts[id]++;
+  for (const target of Object.values(votes)) if (target !== null) counts[target]++;
+  const validVotes = Object.values(votes).filter(target => target !== null).length;
+  if (validVotes === 0) {
+    const lastResult = { round: state.round, counts, eliminated: null, noVotes: true };
+    return { ...state, runoff: null, lastResult, winner: null, phase: 'speaking', round: state.round + 1, turn: 0, votes: {} };
+  }
   const max = Math.max(...Object.values(counts));
   const leaders = state.alive.filter(id => counts[id] === max);
   const eliminated = leaders.length === 1 ? leaders[0] : null;
@@ -49,4 +45,26 @@ export function vote(state, voter, target) {
     phase: winner ? 'finished' : 'speaking', round: winner ? state.round : state.round + 1,
     turn: 0, votes: {}
   };
+}
+
+function recordVote(state, voter, target) {
+  const votes = { ...state.votes, [voter]: target };
+  if (Object.keys(votes).length < state.alive.length) return { ...state, votes };
+  return resolveBallot(state, votes);
+}
+
+export function vote(state, voter, target) {
+  if (state.phase !== 'voting') throw new Error('Not in the voting phase');
+  if (!state.alive.includes(voter) || !state.alive.includes(target)) throw new Error('Both players must be alive');
+  if (state.runoff && !state.runoff.includes(target)) throw new Error('Target must be a runoff candidate');
+  if (voter === target) throw new Error('Players cannot vote for themselves');
+  if (Object.hasOwn(state.votes, voter)) throw new Error('Player has already voted');
+  return recordVote(state, voter, target);
+}
+
+export function abstain(state, voter) {
+  if (state.phase !== 'voting') throw new Error('Not in the voting phase');
+  if (!state.alive.includes(voter)) throw new Error('Player must be alive');
+  if (Object.hasOwn(state.votes, voter)) throw new Error('Player has already voted');
+  return recordVote(state, voter, null);
 }
