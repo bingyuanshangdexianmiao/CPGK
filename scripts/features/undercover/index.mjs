@@ -50,11 +50,10 @@ async function launch() {
   save({id:message.id,state:s});
 }
 
-async function receive(message, sender) {
-  if (!enabled()) return;
-  const req = message.getFlag(MOD,REQUEST);
+async function receive(req, sender) {
+  if (!enabled() || !game.user.isGM) return;
   const host = load();
-  if (!host || !req || req.id !== host.id || message.author?.id !== sender || !message.whisper.includes(game.user.id)) return;
+  if (!host || req.id !== host.id) return;
   const current = game.messages.get(host.id);
   const s = host.state;
   if (!current || s.phase === 'finished' || req.round !== s.round || req.phase !== s.phase) return;
@@ -70,7 +69,13 @@ async function receive(message, sender) {
   else if (req.action === 'abstain' && s.phase === 'voting' && sender === game.user.id && s.alive.includes(req.target) && !Object.hasOwn(s.votes,req.target) && !game.users.get(req.target)?.active) next = abstain(s,req.target);
   else return;
   if (next.round !== s.round) next.lines = [];
-  await current.update({content:summary(next,name), [`flags.${MOD}.${CARD}`]:board(next)});
+  // A partial ballot changes only the public voter list. Older cards still embed a
+  // static count in their HTML; refresh those once before using flag-only patches.
+  if (s.phase === 'voting' && next.phase === 'voting' && current.getFlag(MOD,CARD)?.liveProgress) {
+    await current.update({[`flags.${MOD}.${CARD}.voted`]:Object.keys(next.votes)});
+  } else {
+    await current.update({content:summary(next,name), [`flags.${MOD}.${CARD}`]:board(next)});
+  }
   save({id:host.id,state:next});
   const out = next.lastResult?.eliminated;
   // A private GM decision must not hold the action queue for the next speaker.
@@ -106,11 +111,19 @@ export const undercover = {
     if (/^\s*(?:\/卧底|<p>\s*\/卧底\s*<\/p>)\s*$/.test(text)) return open();
   });
   Hooks.on('createChatMessage', (message,_options,sender) => {
-    if (game.user.isGM && message.getFlag(MOD,REQUEST)) void queue(() => receive(message,sender));
+    if (!game.user.isGM) return;
+    const req = message.getFlag(MOD,REQUEST);
+    if (req && message.author?.id === sender && message.whisper.includes(game.user.id)) void queue(() => receive(req,sender));
   });
   Hooks.on('renderChatMessageHTML', (message,el) => {
     const b = message.getFlag(MOD,CARD), host = message.author;
-    if (!enabled() || !b || !host?.isGM || !['speaking','voting'].includes(b.phase)) return;
+    if (!b || !host?.isGM || !['speaking','voting'].includes(b.phase)) return;
+    if (b.phase === 'voting' && b.liveProgress) {
+      const progress = document.createElement('p');
+      progress.textContent = `已收到 ${b.voted.length}/${b.alive.length} 票。`;
+      el.querySelector('.message-content')?.append(progress);
+    }
+    if (!enabled()) return;
     actions(el,b,game.user.id,host.id,name,async (action,target) => {
       if (!enabled()) return ui.notifications.warn('谁是卧底已关闭。');
       if (!host.active) return ui.notifications.warn('主持人离线，请等其返回后再操作。');
@@ -124,8 +137,12 @@ export const undercover = {
           if (!target) return;
           action = 'abstain';
         }
-        await chat({whisper:[host.id],content:action === 'abstain' ? '<p>已提交掉线弃权裁定。</p>' : action === 'vote' ? '<p>已提交投票请求。</p>' : '<p>已提交发言操作。</p>',
-          flags:flag(REQUEST,{id:message.id,action,round:b.round,phase:b.phase,turn:b.turn,runoff:Boolean(b.runoff),...(action === 'speak' ? {text:target} : ['vote','abstain'].includes(action) ? {target} : {})})});
+        if (!enabled() || !host.active) return;
+        const req = {id:message.id,action,round:b.round,phase:b.phase,turn:b.turn,runoff:Boolean(b.runoff),...(action === 'speak' ? {text:target} : ['vote','abstain'].includes(action) ? {target} : {})};
+        const sender = game.user.id;
+        // Only the hosting tab has this session. Other tabs still reach it by whisper.
+        if (sender === host.id && game.user.isGM && load()?.id === message.id) return queue(() => receive(req,sender));
+        await chat({whisper:[host.id],content:action === 'abstain' ? '<p>已提交掉线弃权裁定。</p>' : action === 'vote' ? '<p>已提交投票请求。</p>' : '<p>已提交发言操作。</p>', flags:flag(REQUEST,req)});
       } catch (error) { ui.notifications.error(`提交失败：${error.message}`); }
     });
   });
