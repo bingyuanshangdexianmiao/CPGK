@@ -1,0 +1,132 @@
+let panel;
+
+function element(tag, text, className) {
+  const el = document.createElement(tag);
+  if (text !== undefined) el.textContent = text;
+  if (className) el.className = className;
+  return el;
+}
+
+function report(error) {
+  ui.notifications.error(`派对小游戏：${error.message ?? error}`);
+}
+
+function button(text, run) {
+  const el = element('button', text);
+  el.type = 'button';
+  el.addEventListener('click', async () => {
+    el.disabled = true;
+    try { await run(); } catch (error) { report(error); }
+    finally { el.disabled = false; }
+  });
+  return el;
+}
+
+/** Refresh an open panel when a world setting changes, without opening a new one. */
+export function refreshPanel() {
+  if (panel?.rendered) return panel.render().catch(report);
+}
+
+/** Resolve the Foundry base class only when the user actually opens the window. */
+function createPanel(games, {isEnabled, setEnabled, start}) {
+  return new class PartyPanel extends foundry.applications.api.ApplicationV2 {
+    static DEFAULT_OPTIONS = {
+      id: 'cpgk-party-panel', window: {title: '派对小游戏', icon: 'fa-solid fa-dice', resizable: true},
+      position: {width: 640, height: 420}
+    };
+
+    selected = null;
+    managing = false;
+
+    async _renderHTML() {
+      const enabled = games.filter(g => isEnabled(g.id));
+      const current = enabled.find(g => g.id === this.selected);
+      this.selected = current?.id ?? null;
+      if (!game.user.isGM) this.managing = false;
+
+      const root = element('div', undefined, 'cpgk-layout');
+      const nav = element('nav');
+      nav.setAttribute('aria-label', '派对游戏导航');
+      const intro = button('mod介绍', () => { this.selected = null; this.managing = false; return this.render(); });
+      if (!this.managing && !current) intro.setAttribute('aria-current','page');
+      nav.append(intro);
+      for (const entry of enabled) {
+        const tab = button(entry.title, () => {
+          this.selected = entry.id;
+          this.managing = false;
+          return this.render();
+        });
+        if (!this.managing && current?.id === entry.id) tab.setAttribute('aria-current', 'page');
+        nav.append(tab);
+      }
+      if (game.user.isGM) {
+        const manage = button('模块管理', () => { this.managing = true; return this.render(); });
+        manage.className = 'cpgk-manage';
+        if (this.managing) manage.setAttribute('aria-current', 'page');
+        nav.append(manage);
+      }
+
+      const detail = element('section');
+      if (this.managing) {
+        detail.append(element('h2', '模块管理'), element('p', '选择本世界启用的小游戏。停用后，游戏将从侧栏隐藏。'));
+        for (const entry of games) {
+          const label = element('label');
+          const checkbox = element('input');
+          checkbox.type = 'checkbox';
+          checkbox.checked = isEnabled(entry.id);
+          checkbox.addEventListener('change', async () => {
+            checkbox.disabled = true;
+            try { if (game.user.isGM) await setEnabled(entry.id, checkbox.checked); }
+            catch (error) { report(error); }
+            finally { checkbox.checked = isEnabled(entry.id); checkbox.disabled = false; await refreshPanel(); }
+          });
+          label.append(checkbox, element('span', entry.title));
+          detail.append(label);
+        }
+      } else if (current) {
+        detail.append(element('h2', current.title), element('p', current.description));
+        const launchGame = async () => {
+          if (game.user.isGM && isEnabled(current.id)) await start(current.id);
+        };
+        if (current.renderPanel) {
+          const extra = element('div', undefined, 'cpgk-game-content');
+          try { current.renderPanel(extra, {isEnabled: () => isEnabled(current.id), start: launchGame}); }
+          catch (error) { extra.textContent = '游戏详情暂时无法显示。'; report(error); }
+          detail.append(extra);
+        }
+        const launch = button('启动游戏', launchGame);
+        launch.className = 'cpgk-launch';
+        launch.disabled = !game.user.isGM;
+        detail.append(launch);
+        if (!game.user.isGM) detail.append(element('p', '请等 GM 开局后参与游戏。'));
+      } else {
+        detail.append(element('h2', 'Cat‘s Party Games Kit'), element('p', '在 Foundry 世界里玩派对小游戏。主持人负责开局，玩家按各游戏的提示参与，不需要切换规则系统。'),
+          element('p', `本世界已启用 ${enabled.length} / ${games.length} 个小游戏。`),
+          element('p', game.user.isGM ? '在「模块管理」选择要开放的游戏，再从侧栏进入游戏页，点击「启动游戏」。' : '从侧栏选择一个小游戏查看玩法，等待主持人开局。'));
+      }
+      root.append(nav, detail);
+      return root;
+    }
+
+    _replaceHTML(result, content) { content.replaceChildren(result); }
+  }();
+}
+
+export function installPanel(games, api) {
+  const open = () => {
+    panel ??= createPanel(games, api);
+    return panel.render({force: true}).catch(report);
+  };
+  Hooks.on('getSceneControlButtons', controls => {
+    const tools = controls.tokens?.tools;
+    if (!tools) return;
+    tools.cpgkPartyPanel = {name: 'cpgkPartyPanel', title: '派对小游戏', icon: 'fa-solid fa-dice',
+      order: Math.max(0, ...Object.values(tools).map(tool => tool.order ?? 0)) + 1,
+      button: true, onChange: open};
+  });
+  Hooks.on('chatMessage', (_log, text) => {
+    if (text.trim().toLowerCase() !== '/cpgk') return;
+    void open();
+    return false;
+  });
+}

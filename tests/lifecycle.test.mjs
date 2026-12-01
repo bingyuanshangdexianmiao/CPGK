@@ -20,7 +20,8 @@ test('manifest entry boots the feature registry', async (t) => {
   const manifest = JSON.parse(await readFile(url, 'utf8'));
   const phases = [];
   globalThis.Hooks = { on() {}, once(phase, callback) { phases.push(phase); callback(); } };
-  t.after(() => { delete globalThis.Hooks; });
+  globalThis.game = { settings: { register() {} } };
+  t.after(() => { delete globalThis.Hooks; delete globalThis.game; });
   for (const entry of manifest.esmodules) await import(new URL(entry, url));
   assert.deepEqual(phases, ['init', 'ready']);
 });
