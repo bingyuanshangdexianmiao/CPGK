@@ -26,6 +26,7 @@
   min-height: 2rem;
   white-space: normal;
 }
+#cpgk-party-panel nav .cpgk-disabled-game { opacity: .62; }
 #cpgk-party-panel nav [aria-current="page"] {
   font-weight: bold;
   border-inline-start: 4px solid var(--color-border-highlight, currentColor);

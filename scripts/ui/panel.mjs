@@ -40,7 +40,7 @@ function createPanel(games, {isEnabled, setEnabled, start}) {
 
     async _renderHTML() {
       const enabled = games.filter(g => isEnabled(g.id));
-      const current = enabled.find(g => g.id === this.selected);
+      const current = games.find(g => g.id === this.selected);
       this.selected = current?.id ?? null;
       if (!game.user.isGM) this.managing = false;
 
@@ -50,20 +50,19 @@ function createPanel(games, {isEnabled, setEnabled, start}) {
       const intro = button('mod介绍', () => { this.selected = null; this.managing = false; return this.render(); });
       if (!this.managing && !current) intro.setAttribute('aria-current','page');
       nav.append(intro);
-      for (const entry of enabled) {
+      // Keep the two global destinations pinned at the top. Game entries follow.
+      const manage = button('模块管理', () => { this.selected = null; this.managing = true; return this.render(); });
+      manage.className = 'cpgk-manage';
+      if (game.user.isGM) { if (this.managing) manage.setAttribute('aria-current', 'page'); nav.append(manage); }
+      for (const entry of games) {
         const tab = button(entry.title, () => {
           this.selected = entry.id;
           this.managing = false;
           return this.render();
         });
         if (!this.managing && current?.id === entry.id) tab.setAttribute('aria-current', 'page');
+        if (!isEnabled(entry.id)) tab.classList.add('cpgk-disabled-game');
         nav.append(tab);
-      }
-      if (game.user.isGM) {
-        const manage = button('模块管理', () => { this.managing = true; return this.render(); });
-        manage.className = 'cpgk-manage';
-        if (this.managing) manage.setAttribute('aria-current', 'page');
-        nav.append(manage);
       }
 
       const detail = element('section');
@@ -86,11 +85,18 @@ function createPanel(games, {isEnabled, setEnabled, start}) {
           detail.append(label);
         }
       } else if (current) {
+        const available = current.isAvailable?.() !== false;
         detail.append(element('h2', current.title), element('p', current.description));
         const launchGame = async () => {
-          if (game.user.isGM && isEnabled(current.id)) await start(current.id);
+          if (!isEnabled(current.id)) return;
+          if (game.user.isGM) await start(current.id);
         };
-        if (current.renderPanel) {
+        if (!isEnabled(current.id)) {
+          detail.append(element('p', '此小游戏当前未启用。请 GM 在「模块管理」中开启后再开始。'));
+        } else if (!available) {
+          detail.append(element('p', '此小游戏缺少依赖模组，暂时无法启用或启动。'));
+        }
+        if (isEnabled(current.id) && available && current.renderPanel) {
           const extra = element('div', undefined, 'cpgk-game-content');
           try { current.renderPanel(extra, {isEnabled: () => isEnabled(current.id), start: launchGame}); }
           catch (error) { extra.textContent = '游戏详情暂时无法显示。'; report(error); }
@@ -98,7 +104,7 @@ function createPanel(games, {isEnabled, setEnabled, start}) {
         }
         const launch = button('启动游戏', launchGame);
         launch.className = 'cpgk-launch';
-        launch.disabled = !game.user.isGM;
+        launch.disabled = !game.user.isGM || !isEnabled(current.id) || !available;
         detail.append(launch);
         if (!game.user.isGM) detail.append(element('p', '请等 GM 开局后参与游戏。'));
       } else {
