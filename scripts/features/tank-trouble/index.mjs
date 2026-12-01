@@ -1,5 +1,5 @@
 import { createLatestStream } from '../../core/realtime-stream.mjs';
-import { createMatch, setInput, stepMatch, TILE } from './rules.mjs';
+import { createMatch, predictTank, setInput, stepMatch, TILE } from './rules.mjs';
 
 const ID = 'tank-trouble';
 const QUERY = 'CPGK.tankTrouble.';
@@ -22,6 +22,8 @@ let inputTimer = null;
 let heartbeatHandle = null;
 let lastUiKey = null;
 let app = null;
+const remoteTracks = new Map();
+let stateReceivedAt = 0;
 
 const storeKey = () => `CPGK.tank-trouble:${game.world.id}:${game.user.id}`;
 const escape = value => foundry.utils.escapeHTML(String(value));
@@ -152,6 +154,8 @@ function receiveJoin(data, options = {}) {
   if (sender !== game.users.activeGM?.id || !data?.id || !data?.tanks || !Array.isArray(data.playerOrder)) return false;
   match = data;
   lastRemoteSequence = -1;
+  remoteTracks.clear();
+  stateReceivedAt = performance.now();
   renderOpenGame();
   ensureInputStream();
   return true;
@@ -164,20 +168,23 @@ function decodeSnapshot(raw) {
   if (!match || packet?.r !== match.id || !Number.isSafeInteger(packet.n) || packet.n <= lastRemoteSequence
       || !Array.isArray(packet.t) || packet.t.length !== match.playerOrder.length || !Array.isArray(packet.b)) return false;
   lastRemoteSequence = packet.n;
+  const receivedAt = performance.now();
   match.playerOrder.forEach((id, index) => {
     const [x, y, angle, alive, score] = packet.t[index];
     const tank = match.tanks[id];
     if (!tank || ![x, y, angle, alive, score].every(Number.isFinite)) return;
-    tank.x = x * 2;
-    tank.y = y * 2;
-    tank.angle = angle / 255 * Math.PI * 2;
-    tank.alive = Boolean(alive);
-    tank.score = score;
+    const next = {x:x*2,y:y*2,angle:angle/255*Math.PI*2,alive:Boolean(alive),score};
+    const track = remoteTracks.get(id) ?? [];
+    track.push({state:next,at:receivedAt});
+    if(track.length>3)track.shift();
+    remoteTracks.set(id,track);
+    Object.assign(tank,next);
   });
   match.bullets = packet.b.slice(0, MAX_SNAPSHOT_BULLETS).filter(b => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite))
     .map(([x, y, vx, vy]) => ({x: x * 2, y: y * 2, vx: vx / 2, vy: vy / 2}));
   match.phase = packet.p ? 'playing' : 'finished';
   match.winner = packet.w >= 0 ? match.playerOrder[packet.w] ?? null : null;
+  stateReceivedAt = receivedAt;
   renderOpenGame();
   return true;
 }
@@ -350,16 +357,34 @@ function draw(canvas) {
   }
   for (const tank of Object.values(match.tanks)) {
     if (!tank.alive) continue;
+    let display = tank;
+    if (!game.user.isGM && tank.id === game.user.id) {
+      const mode = localStorage.getItem('CPGK.tank-trouble.mode') ?? 'keyboard';
+      display = predictTank(tank,{...ownInput,mode},Math.min(.2,(performance.now()-stateReceivedAt)/1000));
+    } else if (!game.user.isGM) {
+      const track = remoteTracks.get(tank.id);
+      if (track?.length) {
+        const renderAt = performance.now()-120;
+        let left=track[0],right=track[track.length-1];
+        if(renderAt<left.at)right=left;
+        else for(let i=1;i<track.length;i++)if(renderAt<=track[i].at){left=track[i-1];right=track[i];break;}
+        const duration = right.at-left.at;
+        const progress = duration>0?Math.max(0,Math.min(1,(renderAt-left.at)/duration)):1;
+        const delta = Math.atan2(Math.sin(right.state.angle-left.state.angle),Math.cos(right.state.angle-left.state.angle));
+        display = {...tank,x:left.state.x+(right.state.x-left.state.x)*progress,
+          y:left.state.y+(right.state.y-left.state.y)*progress,angle:left.state.angle+delta*progress};
+      }
+    }
     ctx.save();
-    ctx.translate(tank.x, tank.y);
-    ctx.rotate(tank.angle);
+    ctx.translate(display.x, display.y);
+    ctx.rotate(display.angle);
     ctx.fillStyle = tank.color;
     ctx.fillRect(-10, -8, 20, 16);
     ctx.fillRect(3, -3, 14, 6);
     ctx.restore();
     ctx.fillStyle = '#fff';
     ctx.font = '12px sans-serif';
-    ctx.fillText(tank.name, tank.x - 18, tank.y - 15);
+    ctx.fillText(tank.name, display.x - 18, display.y - 15);
   }
   const labels = Object.values(match.tanks).map(tank => `${tank.name}: ${tank.score}${tank.alive ? '' : ' ✕'}`).join('   ');
   ctx.fillStyle = 'rgba(0,0,0,.65)';

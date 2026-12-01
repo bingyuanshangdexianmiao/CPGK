@@ -50,6 +50,25 @@ function moveTank(tank, dx, dy) {
   if (!wall(tank.x, tank.y + dy + Math.sign(dy)*radius)) tank.y += dy;
 }
 
+export function predictTank(source,input,elapsedSeconds) {
+  const tank={...source};
+  const steps=Math.min(6,Math.max(0,Math.ceil(Math.min(.2,elapsedSeconds)*30)));
+  for(let i=0;i<steps;i++) {
+    if(input.mode==='mouse'&&input.mouse) {
+      const target=Math.atan2(input.mouse.y-tank.y,input.mouse.x-tank.x);
+      const delta=Math.atan2(Math.sin(target-tank.angle),Math.cos(target-tank.angle));
+      tank.angle+=Math.max(-.075,Math.min(.075,delta));
+      if(Math.abs(delta)<.22)moveTank(tank,Math.cos(tank.angle)*2.1,Math.sin(tank.angle)*2.1);
+    } else {
+      if(input.left)tank.angle-=.055;
+      if(input.right)tank.angle+=.055;
+      const speed=(input.up?2.2:0)-(input.down?1.5:0);
+      if(speed)moveTank(tank,Math.cos(tank.angle)*speed,Math.sin(tank.angle)*speed);
+    }
+  }
+  return tank;
+}
+
 function fire(match, tank) {
   if (match.bullets.some(b => b.owner === tank.id && b.cooldown)) return;
   match.bullets.push({x:tank.x+Math.cos(tank.angle)*14,y:tank.y+Math.sin(tank.angle)*14,
