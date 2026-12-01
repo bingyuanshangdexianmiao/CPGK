@@ -1,4 +1,4 @@
-import { createGame, advance, vote, speakers } from './rules.mjs';
+import { createGame, advance, vote, speakers, abstain } from './rules.mjs';
 import { actions, board, escape, summary } from './cards.mjs';
 
 const MOD = 'CPGK', CARD = 'undercoverBoard', REQUEST = 'undercoverRequest';
@@ -33,11 +33,16 @@ async function launch() {
   const players = game.users.filter(u => u.active && !u.isGM);
   if (players.length < 3) throw new Error('至少需要 3 位在线非 GM 玩家。');
   const form = await dialog.prompt({window:{title:'谁是卧底 · 开局'},content:
-    `<label>发言模式 <select name="mode"><option value="text">文字游戏</option><option value="voice">语音游戏（自备语音）</option></select></label><label>平民词 <input name="civilian" required maxlength="80"></label><label>卧底词 <input name="spy" required maxlength="80"></label><fieldset><legend>参赛玩家（按下列顺序发言）</legend>${players.map(u => `<label><input type="checkbox" name="players" value="${escape(u.id)}" checked> ${escape(u.name)}</label><br>`).join('')}</fieldset>`,
+    `<label>发言模式 <select name="mode"><option value="text">文字游戏</option><option value="voice">语音游戏（自备语音）</option></select></label><label>平民词 <input name="civilian" required maxlength="80"></label><label>卧底词 <input name="spy" required maxlength="80"></label><label><input type="checkbox" name="shuffle" checked> 随机座次（取消则按名单顺序）</label><fieldset><legend>参赛玩家</legend>${players.map(u => `<label><input type="checkbox" name="players" value="${escape(u.id)}" checked> ${escape(u.name)}</label><br>`).join('')}</fieldset>`,
     ok:{label:'随机分词并开局',callback:(_event,button) => new FormData(button.form)}, rejectClose:false});
   if (!form) return;
   requireEnabled();
-  const s = createGame(form.getAll('players'), form.get('civilian'), form.get('spy'));
+  const ids = form.getAll('players');
+  if (ids.length < 3 || ids.some(id => !game.users.get(id)?.active || game.users.get(id).isGM)) throw new Error('请重新选择至少三名在线玩家。');
+  if (form.has('shuffle')) for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1)); [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  const s = createGame(ids, form.get('civilian'), form.get('spy'));
   s.mode = form.get('mode') === 'text' ? 'text' : 'voice';
   s.lines = [];
   await ChatMessage.createDocuments(s.ids.map(id => ({speaker:{alias:'谁是卧底'},whisper:[id],content:`<p>你的提示词：<strong>${escape(id === s.spy ? s.spyWord : s.civilianWord)}</strong></p><p>请勿展示此密语。</p>`})));
@@ -62,16 +67,20 @@ async function receive(message, sender) {
     } else if (req.action === 'advance' && (sender === game.user.id || (s.mode !== 'text' && sender === speaker))) next = advance(s);
     else return;
   } else if (req.action === 'vote' && s.phase === 'voting' && s.alive.includes(sender) && !Object.hasOwn(s.votes,sender) && req.target !== sender && speakers(s).includes(req.target)) next = vote(s,sender,req.target);
+  else if (req.action === 'abstain' && s.phase === 'voting' && sender === game.user.id && s.alive.includes(req.target) && !Object.hasOwn(s.votes,req.target) && !game.users.get(req.target)?.active) next = abstain(s,req.target);
   else return;
   if (next.round !== s.round) next.lines = [];
   await current.update({content:summary(next,name), [`flags.${MOD}.${CARD}`]:board(next)});
   save({id:host.id,state:next});
   const out = next.lastResult?.eliminated;
-  if (out && s.alive.includes(out) && !next.alive.includes(out)) {
+  // A private GM decision must not hold the action queue for the next speaker.
+  if (out && s.alive.includes(out) && !next.alive.includes(out)) void offerReveal(out,next).catch(error => ui.notifications.error(error.message));
+}
+
+async function offerReveal(out,next) {
     const allow = await foundry.applications.api.DialogV2.confirm({window:{title:'出局玩家查词'},
       content:`<p>允许 ${escape(name(out))} 查看本局所有玩家各自的提示词吗？仅向该玩家发送密语。</p>`, defaultYes:false, rejectClose:false});
     if (allow === true && enabled()) await chat({whisper:[out],content:'<p>主持人允许你查看本局分词，请勿转发。</p><ul>' + next.ids.map(id => `<li>${escape(name(id))}：${escape(id === next.spy ? next.spyWord : next.civilianWord)}</li>`).join('') + '</ul>'});
-  }
 }
 
 export const undercover = {
@@ -90,9 +99,11 @@ export const undercover = {
   },
   init(context) {
   enabled = context.isEnabled;
+  const open = () => { void context.start().catch(error => ui.notifications.warn(error.message)); return false; };
+  const commands = globalThis.CONFIG?.ui?.chat?.CHAT_COMMANDS;
+  if (commands) commands.cpgkUndercover = {rgx:/^\s*\/卧底\s*$/, fn:open};
   Hooks.on('chatMessage', (_log,text) => {
-    if (text.trim() !== '/卧底') return;
-    void context.start().catch(error => ui.notifications.warn(error.message)); return false;
+    if (/^\s*(?:\/卧底|<p>\s*\/卧底\s*<\/p>)\s*$/.test(text)) return open();
   });
   Hooks.on('createChatMessage', (message,_options,sender) => {
     if (game.user.isGM && message.getFlag(MOD,REQUEST)) void queue(() => receive(message,sender));
@@ -104,8 +115,17 @@ export const undercover = {
       if (!enabled()) return ui.notifications.warn('谁是卧底已关闭。');
       if (!host.active) return ui.notifications.warn('主持人离线，请等其返回后再操作。');
       try {
-        await chat({whisper:[host.id],content:action === 'vote' ? '<p>已提交投票请求。</p>' : '<p>已提交发言操作。</p>',
-          flags:flag(REQUEST,{id:message.id,action,round:b.round,phase:b.phase,turn:b.turn,runoff:Boolean(b.runoff),...(action === 'speak' ? {text:target} : action === 'vote' ? {target} : {})})});
+        if (action === 'manageVotes') {
+          if (game.user.id !== host.id) return;
+          const pending = b.alive.filter(id => !b.voted.includes(id));
+          const offline = pending.filter(id => !game.users.get(id)?.active);
+          if (!offline.length) return ui.notifications.info(`未投：${pending.map(name).join('、') || '无'}。目前没有掉线玩家。`);
+          target = await foundry.applications.api.DialogV2.prompt({window:{title:'主持投票'},content:`<p>尚未投票：${pending.map(id => escape(name(id))).join('、')}。</p><p>可等待重连，或将一名掉线玩家本次投票记为弃权；不会将其淘汰。</p><select name="absent">${offline.map(id => `<option value="${escape(id)}">${escape(name(id))}</option>`).join('')}</select>`,ok:{label:'确认记为弃权',callback:(_event,button)=>new FormData(button.form).get('absent')},rejectClose:false});
+          if (!target) return;
+          action = 'abstain';
+        }
+        await chat({whisper:[host.id],content:action === 'abstain' ? '<p>已提交掉线弃权裁定。</p>' : action === 'vote' ? '<p>已提交投票请求。</p>' : '<p>已提交发言操作。</p>',
+          flags:flag(REQUEST,{id:message.id,action,round:b.round,phase:b.phase,turn:b.turn,runoff:Boolean(b.runoff),...(action === 'speak' ? {text:target} : ['vote','abstain'].includes(action) ? {target} : {})})});
       } catch (error) { ui.notifications.error(`提交失败：${error.message}`); }
     });
   });

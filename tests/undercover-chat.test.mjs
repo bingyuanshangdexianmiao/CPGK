@@ -24,7 +24,7 @@ for (const mode of ['text','voice']) test(`${mode}: turn validation, private clu
   t.after(()=>{for(const key of ['game','Hooks','ui','sessionStorage','foundry','ChatMessage']) delete globalThis[key];});
   const flush=()=>new Promise(resolve=>setImmediate(resolve));
   let enabled = true;
-  undercover.init({isEnabled:()=>enabled,start:()=>undercover.start()}); assert.equal(hooks.chatMessage(null,'/卧底'),false); await flush();
+  undercover.init({isEnabled:()=>enabled,start:()=>undercover.start()}); assert.equal(hooks.chatMessage(null,mode === 'text' ? '<p>/卧底</p>' : '/卧底'),false); await flush();
   assert.deepEqual(packet.map(d=>d.whisper),[['A'],['B'],['C']]);
   assert.equal(packet.filter(d=>d.content.includes('苹果')).length,1);
   assert.doesNotMatch(JSON.stringify(visible),/苹果|雪梨|civilianWord|spyWord/);
@@ -42,7 +42,13 @@ for (const mode of ['text','voice']) test(`${mode}: turn validation, private clu
   await request('GM','advance');await request('GM','advance');assert.equal(board().phase,'voting');
   await request('A','vote','A');assert.deepEqual(board().voted,[]);
   await request('A','vote','B');await request('A','vote','C');assert.deepEqual(board().voted,['A']);
-  await request('B','vote','A');await request('C','vote','B');
+  await request('GM','abstain','B');assert.deepEqual(board().voted,['A']); // still online
+  if (mode === 'voice') {
+    users.get('B').active = false;
+    await request('C','abstain','B');assert.deepEqual(board().voted,['A']); // not the host
+    await request('GM','abstain','B');assert.deepEqual(board().voted,['A','B']);
+  } else await request('B','vote','A');
+  await request('C','vote','B');
   assert.equal(board().phase,'finished');assert.match(visible.content,/胜利/);assert.deepEqual(errors,[]);
   assert.doesNotMatch(JSON.stringify(visible),/雪梨|苹果/);
   assert.deepEqual(reveals.map(m=>m.whisper), mode === 'voice' ? [['B']] : []);

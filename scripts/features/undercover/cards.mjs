@@ -12,7 +12,7 @@ export function summary(s, name) {
   const rows = ['<strong>谁是卧底</strong>'];
   if (s.lastResult) {
     const {round, counts, eliminated} = s.lastResult;
-    const result = eliminated ? `${n(eliminated)} 出局。` : s.runoff ? '最高票平票，进入加赛。' : '加赛再次平票，本轮无人出局。';
+    const result = s.lastResult.noVotes ? '没有有效票，本轮无人出局。' : eliminated ? `${n(eliminated)} 出局。` : s.runoff ? '最高票平票，进入加赛。' : '加赛再次平票，本轮无人出局。';
     rows.push(`第 ${round} 轮计票：${Object.entries(counts).map(([id,count]) => `${n(id)} ${count} 票`).join('，')}。${result}`);
   }
   if (s.lines?.length) {
@@ -51,6 +51,7 @@ export function actions(el, b, userId, hostId, name, send) {
     }
     if (userId === hostId) button('主持人：跳过当前发言', () => send('advance'));
   }
+  if (b.phase === 'voting' && userId === hostId) button('查看未投玩家 / 处理掉线', () => send('manageVotes'));
   if (b.phase === 'voting' && b.alive.includes(userId) && !b.voted.includes(userId)) {
     const select = document.createElement('select'); select.setAttribute('aria-label','投票对象');
     for (const id of candidates.filter(id => id !== userId)) select.add(new Option(name(id), id));
