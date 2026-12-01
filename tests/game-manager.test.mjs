@@ -19,3 +19,20 @@ test('world toggles are independent and guard launch and settings independently 
   game.user.isGM=true; await m.setEnabled('one',true); await contexts.one.start();
   assert.deepEqual(calls,['two','one']); assert.throws(()=>createGameManager([games[0],games[0]],()=>{}));
 });
+
+test('unavailable games default off and cannot be enabled or started', async t => {
+  const values = new Map();
+  globalThis.game = {user:{isGM:true}, settings:{
+    register(_mod,key,definition){values.set(key,definition.default);},
+    get:(_mod,key)=>values.get(key),
+    set:async (_mod,key,value)=>values.set(key,value)
+  }};
+  t.after(()=>delete globalThis.game);
+  const manager=createGameManager([{id:'drawing',title:'Drawing',description:'Needs a sibling module.',isAvailable:()=>false,start:()=>{}}],()=>{});
+  manager.init();
+  assert.equal(values.get('enabled-drawing'),false);
+  assert.equal(manager.isEnabled('drawing'),false);
+  await assert.rejects(manager.start('drawing'),/已关闭/);
+  await assert.rejects(manager.setEnabled('drawing',true),/依赖模组/);
+});
+
