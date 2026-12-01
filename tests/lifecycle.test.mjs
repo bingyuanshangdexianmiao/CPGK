@@ -15,11 +15,11 @@ test('features receive their declared phases in registry order', () => {
   assert.deepEqual(calls, ['a:init', 'a:ready', 'b:ready']);
 });
 
-test('manifest entry boots the empty kit', async (t) => {
+test('manifest entry boots the feature registry', async (t) => {
   const url = new URL('../module.json', import.meta.url);
   const manifest = JSON.parse(await readFile(url, 'utf8'));
   const phases = [];
-  globalThis.Hooks = { once(phase, callback) { phases.push(phase); callback(); } };
+  globalThis.Hooks = { on() {}, once(phase, callback) { phases.push(phase); callback(); } };
   t.after(() => { delete globalThis.Hooks; });
   for (const entry of manifest.esmodules) await import(new URL(entry, url));
   assert.deepEqual(phases, ['init', 'ready']);
