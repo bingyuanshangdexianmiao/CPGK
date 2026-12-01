@@ -18,7 +18,7 @@ GM 在聊天框输入 `/卧底`，勾选至少三名在线玩家并填写两个�
 
 ## 你画我猜
 
-此小游戏依赖 [CanvasScribble（随绘幕布）](https://github.com/kagangtuya-star/fvtt-canvas-scribble)，模块 ID 为 `canvas-scribble`。请安装并启用该模组；未启用时「模块管理」会禁用本游戏开关，无法启动。GM 从主面板启动游戏并选择画手，题目会私聊给画手；其他玩家在聊天栏猜词。画手用 CanvasScribble 绘图。语音交流由玩家自行安排，CPGK 不接入语音。
+此小游戏依赖 [CanvasScribble（随绘幕布）](https://github.com/kagangtuya-star/fvtt-canvas-scribble)，模块 ID 为 `canvas-scribble`。请安装并启用该模组；未启用时「模块管理」会禁用本游戏开关，无法启动。GM 从主面板启动游戏、选择文字或语音模式并指定画手，题目会私聊给画手。文字模式允许在聊天栏自由讨论；语音模式由玩家自行语音讨论。两种模式都必须在聊天卡片的独立答案提交区提交一次最终答案，普通聊天不参与判定。画手用 CanvasScribble 绘图。CPGK 不接入语音。
 
 ## 本地启用
 
