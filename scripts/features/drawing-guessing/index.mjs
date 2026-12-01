@@ -2,20 +2,83 @@ const MODULE_ID = 'canvas-scribble';
 const MODULE = 'CPGK';
 const CARD = 'drawingGuessing';
 const REQUEST = 'drawingGuessingRequest';
-const WORDS = ['猫', '雨伞', '火箭', '汉堡', '长颈鹿', '自行车', '月亮', '蛋糕', '潜水艇', '向日葵'];
+const WORDS = [
+  '猫', '雨伞', '火箭', '汉堡', '长颈鹿', '自行车', '月亮', '蛋糕', '潜水艇', '向日葵',
+  '企鹅', '牙刷', '热气球', '冰淇淋', '章鱼', '望远镜', '滑板', '瀑布', '机器人', '城堡',
+  '大象', '蘑菇', '吉他', '洗衣机', '龙卷风', '独木舟', '皇冠', '鲸鱼', '帆船', '热狗',
+  '宇航员', '煎饼', '树懒', '电话亭', '雪人', '弹簧', '红绿灯', '鹦鹉', '水晶球', '棉花糖'
+];
 
 export function chooseWord(words = WORDS, random = Math.random) {
   return words[Math.floor(random() * words.length)];
 }
 
 const escape = value => foundry.utils.escapeHTML(String(value));
+const normalizeAnswer = value => String(value).normalize('NFKC').toLocaleLowerCase().replace(/[\s\p{P}\p{S}]/gu, '');
 const cardFlag = message => message.getFlag(MODULE, CARD);
 const requestFlag = message => message.getFlag(MODULE, REQUEST);
 
 let isEnabled = () => false;
 let round = null;
+let timeoutHandle = null;
+let submissionQueue = Promise.resolve();
+
+function storageKey() {
+  return `CPGK.drawing-guessing:${game.world.id}:${game.user.id}`;
+}
+
+function persistRound() {
+  try {
+    if (round) sessionStorage.setItem(storageKey(), JSON.stringify(round));
+    else sessionStorage.removeItem(storageKey());
+  } catch (error) {
+    globalThis.ui?.notifications?.warn(`本局无法保存到当前浏览器会话：${error.message}`);
+  }
+}
+
+function enqueueRoundTask(task) {
+  submissionQueue = submissionQueue.then(task).catch(error => {
+    globalThis.ui?.notifications?.error(`你画我猜：${error.message}`);
+  });
+}
+
+function scheduleTimeout() {
+  window.clearTimeout(timeoutHandle);
+  if (!round || round.status !== 'active') return;
+  timeoutHandle = window.setTimeout(() => {
+    enqueueRoundTask(() => isEnabled() ? finishRound('timeout') : undefined);
+  }, Math.max(0, round.expiresAt - Date.now()));
+}
+
+function restoreRound() {
+  if (!globalThis.game?.user?.isGM) return;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(storageKey()) ?? 'null');
+    if (!saved || saved.status !== 'active' || !game.messages.get(saved.boardId)) {
+      sessionStorage.removeItem(storageKey());
+      return;
+    }
+    round = saved;
+    if (!isEnabled()) {
+      round.pausedAt ??= Date.now();
+      persistRound();
+    } else if (round.expiresAt <= Date.now() && !round.pausedAt) enqueueRoundTask(() => finishRound('timeout'));
+    else {
+      if (round.pausedAt) {
+        round.expiresAt += Date.now() - round.pausedAt;
+        delete round.pausedAt;
+        persistRound();
+      }
+      scheduleTimeout();
+    }
+  } catch (error) {
+    try { sessionStorage.removeItem(storageKey()); } catch {}
+    globalThis.ui?.notifications?.warn(`无法恢复你画我猜本局：${error.message}`);
+  }
+}
 
 async function start() {
+  if (!game.user.isGM) throw new Error('只有 GM 可以开始本轮。');
   if (!game.modules?.get?.(MODULE_ID)?.active) throw new Error('请先安装并启用 CanvasScribble（canvas-scribble）。');
   if (round?.status === 'active') throw new Error('当前回合尚未结束，请先完成或等待本轮结束。');
   const players = [...game.users].filter(user => user.active && !user.isGM);
@@ -36,7 +99,6 @@ async function start() {
   const word = chooseWord();
   const id = foundry.utils.randomID();
   const participants = players.filter(user => user.id !== drawerId).map(user => user.id);
-  round = { id, word, drawerId, hostId: game.user.id, participants, submitted: [], status: 'active' };
   await ChatMessage.create({
     content: `<p>你是本轮画手，请用 CanvasScribble 在画布上画出题目：</p><h2>${escape(word)}</h2>`,
     whisper: [drawerId],
@@ -45,23 +107,29 @@ async function start() {
   const modeHint = form.get('mode') === 'voice'
     ? '本轮为语音游戏：请通过语音讨论。'
     : '本轮为文字游戏：聊天栏可自由讨论；聊天内容不作答案，只有下方提交的答案参与判定。';
-  await ChatMessage.create({
+  const board = await ChatMessage.create({
     content: `<p>${escape(drawer.name)} 开始作画！${modeHint}</p><p>每位猜题玩家只能提交一次最终答案。</p>`,
     speaker: { alias: '你画我猜' },
     flags: { [MODULE]: { [CARD]: { id, mode: form.get('mode'), drawerId, hostId: game.user.id, participants, submitted: [], status: 'active' } } }
   });
-  window.setTimeout(() => finishRound('timeout'), 90_000);
+  round = { id, word, drawerId, hostId: game.user.id, boardId: board.id, participants, submitted: [], status: 'active', expiresAt: Date.now() + 90_000 };
+  persistRound();
+  scheduleTimeout();
 }
 
 async function finishRound(status) {
   if (!round || round.status !== 'active') return;
-  round.status = status;
-  const message = game.messages.find(item => cardFlag(item)?.id === round.id);
+  const finished = round;
+  const message = game.messages.get(finished.boardId);
   if (message) {
     await message.update({ [`flags.${MODULE}.${CARD}.status`]: status });
   }
-  if (status === 'timeout') ChatMessage.create({ content: '本轮时间到，无人猜中。', speaker: { alias: '你画我猜' } });
-  if (status === 'missed') ChatMessage.create({ content: '所有玩家都已提交，本轮无人猜中。', speaker: { alias: '你画我猜' } });
+  finished.status = status;
+  round = null;
+  window.clearTimeout(timeoutHandle);
+  persistRound();
+  if (status === 'timeout') await ChatMessage.create({ content: `本轮时间到，无人猜中。答案是「${escape(finished.word)}」。`, speaker: { alias: '你画我猜' } });
+  if (status === 'missed') await ChatMessage.create({ content: `所有玩家都已提交，本轮无人猜中。答案是「${escape(finished.word)}」。`, speaker: { alias: '你画我猜' } });
 }
 
 async function receiveSubmission(message, sender) {
@@ -74,13 +142,23 @@ async function receiveSubmission(message, sender) {
 
   round.submitted.push(sender);
   const board = game.messages.find(item => cardFlag(item)?.id === round.id);
-  if (!board) return;
-  await board.update({ [`flags.${MODULE}.${CARD}.submitted`]: round.submitted });
+  if (!board) {
+    round.submitted.pop();
+    return;
+  }
+  try {
+    await board.update({ [`flags.${MODULE}.${CARD}.submitted`]: round.submitted });
+  } catch (error) {
+    round.submitted.pop();
+    throw error;
+  }
+  persistRound();
 
-  const correct = String(request.answer ?? '').trim().toLocaleLowerCase() === round.word.toLocaleLowerCase();
+  const correct = normalizeAnswer(request.answer) === normalizeAnswer(round.word);
   if (correct) {
+    const answer = round.word;
     await finishRound('solved');
-    await ChatMessage.create({ content: `${escape(player.name)} 猜对了！答案是「${escape(round.word)}」。`, speaker: { alias: '你画我猜' } });
+    await ChatMessage.create({ content: `${escape(player.name)} 猜对了！答案是「${escape(answer)}」。`, speaker: { alias: '你画我猜' } });
     return;
   }
   await ChatMessage.create({ content: '本次最终答案不正确。', whisper: [sender], speaker: { alias: '你画我猜' } });
@@ -107,13 +185,16 @@ function renderAnswerArea(message, element) {
   submit.type = 'submit';
   submit.textContent = '提交最终答案';
   const alreadySubmitted = board.submitted.includes(game.user.id);
-  const active = board.status === 'active' && isEnabled();
+  const hostAvailable = Boolean(game.users.get(board.hostId)?.active);
+  const active = board.status === 'active' && isEnabled() && hostAvailable;
+  const progress = document.createElement('p');
+  progress.textContent = `已提交：${board.submitted.length}/${board.participants.length}`;
   input.disabled = !active || alreadySubmitted;
   submit.disabled = !active || alreadySubmitted;
-  area.append(label, input, submit);
+  area.append(label, input, submit, progress);
   if (!active) {
     const note = document.createElement('p');
-    note.textContent = board.status === 'active' ? '小游戏当前已关闭。' : '本轮已结束。';
+    note.textContent = board.status !== 'active' ? '本轮已结束。' : !isEnabled() ? '小游戏当前已关闭。' : '主持 GM 离线，请等其回来后再提交。';
     area.append(note);
   } else if (alreadySubmitted) {
     const note = document.createElement('p');
@@ -146,10 +227,24 @@ export const drawingGuessing = {
   description: 'GM 可选择文字或语音游戏。画手私下查看题目并在画布作画；猜题玩家通过独立提交区提交一次最终答案。至少需要两名在线玩家，并依赖 CanvasScribble。',
   isAvailable: () => Boolean(game.modules?.get?.(MODULE_ID)?.active),
   start,
+  onEnabledChange(enabled) {
+    if (!round || round.status !== 'active') return;
+    if (!enabled) {
+      window.clearTimeout(timeoutHandle);
+      round.pausedAt = Date.now();
+      persistRound();
+    } else if (round.pausedAt) {
+      round.expiresAt += Date.now() - round.pausedAt;
+      delete round.pausedAt;
+      persistRound();
+      scheduleTimeout();
+    }
+  },
   init(context) {
     isEnabled = context.isEnabled;
-    Hooks.on('createChatMessage', (message, _options, sender) => { void receiveSubmission(message, sender); });
+    Hooks.on('createChatMessage', (message, _options, sender) => enqueueRoundTask(() => receiveSubmission(message, sender)));
     Hooks.on('renderChatMessageHTML', (message, element) => renderAnswerArea(message, element));
-  }
+  },
+  ready: restoreRound
 };
 

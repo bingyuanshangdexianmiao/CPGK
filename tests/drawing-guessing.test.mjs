@@ -7,8 +7,10 @@ test('text chat is discussion only; final submissions are validated privately', 
   const users = ['drawer', 'guess1', 'guess2', 'GM'].map(id => ({id,name:id,active:true,isGM:id==='GM'}));
   users.get = id => users.find(user => user.id === id);
   const documents = [];
-  const messages = {find: callback => documents.find(callback)};
+  const messages = {find: callback => documents.find(callback),get:id=>documents.find(message=>message.id===id)};
   const game = {user:users.get('GM'),users,messages,modules:{get:id=>id==='canvas-scribble'?{active:true}:null}};
+  game.world={id:'test'};
+  const storage=new Map();
   let seq = 0;
   Object.assign(globalThis, {
     game,
@@ -25,9 +27,11 @@ test('text chat is discussion only; final submissions are validated privately', 
       },getFlag:(scope,key)=>doc.flags[scope]?.[key]};
       documents.push(doc);return doc;
     }},
-    window:{setTimeout:()=>0}
+    window:{setTimeout:()=>0,clearTimeout:()=>{}},
+    sessionStorage:{setItem:(key,value)=>storage.set(key,value),getItem:key=>storage.get(key)??null,removeItem:key=>storage.delete(key)},
+    ui:{notifications:{warn:()=>{},error:()=>{}}}
   });
-  t.after(()=>{for(const key of ['game','Hooks','foundry','ChatMessage','window'])delete globalThis[key];});
+  t.after(()=>{for(const key of ['game','Hooks','foundry','ChatMessage','window','sessionStorage','ui'])delete globalThis[key];});
 
   drawingGuessing.init({isEnabled:()=>true});
   await drawingGuessing.start();
@@ -35,8 +39,16 @@ test('text chat is discussion only; final submissions are validated privately', 
   const secret=documents.find(message=>message.data.whisper?.includes('drawer')).data.content.match(/<h2>(.*?)<\/h2>/)[1];
   const wrong=secret==='猫'?'雨伞':'猫';
   assert.match(board.data.content,/聊天栏可自由讨论/);
+  assert.equal(JSON.stringify(board.flags).includes(secret),false);
+  const key='CPGK.drawing-guessing:test:GM';
+  assert.equal(JSON.parse(storage.get(key)).word,secret);
+  drawingGuessing.onEnabledChange(false);
+  assert.ok(JSON.parse(storage.get(key)).pausedAt);
+  drawingGuessing.onEnabledChange(true);
+  assert.equal(Object.hasOwn(JSON.parse(storage.get(key)),'pausedAt'),false);
   const submit=async (sender,answer)=>{
     hooks.createChatMessage({author:{id:sender},whisper:['GM'],getFlag:(scope,key)=>scope==='CPGK'&&key==='drawingGuessingRequest'?{id:'round-1',answer}:null},{},sender);
+    await new Promise(resolve=>setImmediate(resolve));
     await new Promise(resolve=>setImmediate(resolve));
   };
 
@@ -45,8 +57,9 @@ test('text chat is discussion only; final submissions are validated privately', 
   assert.deepEqual(board.getFlag('CPGK','drawingGuessing').submitted,[]);
   await submit('guess1',wrong);
   assert.deepEqual(board.getFlag('CPGK','drawingGuessing').submitted,['guess1']);
-  await submit('guess2',secret);
+  await submit('guess2',`${secret}！`);
   assert.equal(board.getFlag('CPGK','drawingGuessing').status,'solved');
+  assert.equal(storage.has(key),false);
   assert.ok(documents.some(message=>message.data.whisper?.includes('guess1')));
 });
 
