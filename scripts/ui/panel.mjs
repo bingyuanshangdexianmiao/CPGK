@@ -126,8 +126,13 @@ export function installPanel(games, api) {
       order: Math.max(0, ...Object.values(tools).map(tool => tool.order ?? 0)) + 1,
       button: true, onChange: open};
   });
+  // v14's rich-text composer may send <p>/cpgk</p>. ChatLog.parse strips
+  // the paragraph before testing registered commands; the raw chatMessage hook does not.
+  const commands = globalThis.CONFIG?.ui?.chat?.CHAT_COMMANDS;
+  if (commands) commands.cpgk = {rgx: /^\s*\/cpgk\s*$/i, fn: async () => { await open(); return false; }};
+  // Also support chat replacements that forward raw HTML only via chatMessage.
   Hooks.on('chatMessage', (_log, text) => {
-    if (text.trim().toLowerCase() !== '/cpgk') return;
+    if (!/^\s*(?:\/cpgk|<p>\s*\/cpgk\s*<\/p>)\s*$/i.test(text)) return;
     void open();
     return false;
   });
