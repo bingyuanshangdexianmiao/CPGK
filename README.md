@@ -83,6 +83,14 @@
 
 游戏每位玩家各自渲染，GM 客户端负责模拟和判定。输入通过 Foundry v14.352 起带发送者身份的 User Query 发送给 GM；可替换状态快照由内置 15 Hz、512 字节上限的实时流广播。玩家本地预测自己的移动，收到权威状态后校正；远端坦克以约两个快照的缓冲插值。GM 刷新同一浏览器标签页后可恢复对局，其他玩家重新打开场地即可同步。游戏不创建或移动 Foundry 场景 Token，也不依赖独立游戏服务器。玩法参考 [Tank Trouble](https://github.com/ethanbaker/tank-trouble)；本模组使用自有规则实现，未包含其代码或素材。
 
+## 中国象棋
+
+由 GM 主持两人对局，GM 账号也可以参赛。红方先走；棋子按象棋规则移动，程序会拒绝非法走子和使己方将军暴露的着法。将帅照面按将军处理；将死或困毙对手获胜。完整说明见[中国象棋规则](docs/games/chinese-chess.md)。每位玩家可从侧栏打开同一棋盘，走棋通过带身份验证的 Foundry 请求传给主持端，只有主持 GM 推进权威棋局。当前版本没有计时钟、重复局面和和棋裁定。
+
+## 后续小游戏 TODO
+
+进度与逐项 PR 记录见[游戏路线图](docs/GAMES-ROADMAP.md)。
+
 ## 本地启用
 
 在 Foundry 用户数据的 `Data/modules` 下运行 `git clone https://github.com/bingyuanshangdexianmiao/CPGK.git CPGK`。已有此开发目录时无需克隆。重启 Foundry，在世界的「管理模组」中勾选 **Cat‘s Party Games Kit** 并保存。此版本不提供清单 URL 一键安装。
