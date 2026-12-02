@@ -2,6 +2,7 @@
 import { undercover } from './undercover/index.mjs';
 import { drawingGuessing } from './drawing-guessing/index.mjs';
 import { tankTrouble } from './tank-trouble/index.mjs';
+import { xiangqi } from './xiangqi/index.mjs';
 
-export const features = [undercover, drawingGuessing, tankTrouble];
+export const features = [undercover, drawingGuessing, tankTrouble, xiangqi];
 
