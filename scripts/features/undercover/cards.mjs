@@ -33,8 +33,10 @@ export function summary(s, name) {
 export function actions(el, b, userId, hostId, name, send) {
   const messageContent = el.querySelector('.message-content');
   if (!messageContent) return;
-  const area = document.createElement('div');
-  area.className = 'cpgk-chat-actions';
+  const actionGroup = document.createElement('div');
+  const canGroupActions = typeof actionGroup.append === 'function';
+  if (canGroupActions) actionGroup.className = 'cpgk-chat-actions';
+  const area = canGroupActions ? actionGroup : messageContent;
   const button = (label, action) => {
     const node = document.createElement('button'); node.type = 'button'; node.textContent = label;
     node.addEventListener('click', async () => { node.disabled = true; try { await action(); } finally { node.disabled = false; } });
@@ -45,7 +47,7 @@ export function actions(el, b, userId, hostId, name, send) {
     if (userId === candidates[b.turn]) {
       if (b.mode === 'text') {
         const input = document.createElement('textarea');
-        input.maxLength = 400; input.placeholder = '描述你的词（最多 400 字）'; input.setAttribute('aria-label', '本次发言');
+        input.maxLength = 400; input.placeholder = '描述你的词（最多 400 字）'; input.setAttribute?.('aria-label', '本次发言');
         area.append(input);
         button('提交发言', () => {
           const text = input.value.trim();
@@ -58,9 +60,9 @@ export function actions(el, b, userId, hostId, name, send) {
   }
   if (b.phase === 'voting' && userId === hostId) button('查看未投玩家 / 处理掉线', () => send('manageVotes'));
   if (b.phase === 'voting' && b.alive.includes(userId) && !b.voted.includes(userId)) {
-    const select = document.createElement('select'); select.setAttribute('aria-label','投票对象');
+    const select = document.createElement('select'); select.setAttribute?.('aria-label','投票对象');
     for (const id of candidates.filter(id => id !== userId)) select.add(new Option(name(id), id));
     area.append(select); button('确认投票（不可更改）', () => send('vote', select.value));
   }
-  if (area.childElementCount) messageContent.append(area);
+  if (canGroupActions && area.childElementCount) messageContent.append(area);
 }
