@@ -2,10 +2,9 @@
   "id": "CPGK",
   "title": "Cat‘s Party Games Kit",
   "description": "A modular collection of party games for Foundry Virtual Tabletop.",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "styles": [
-    "styles/panel.css",
-    "styles/board-games.css"
+    "styles/panel.css"
   ],
   "compatibility": {
     "minimum": "14.352",
