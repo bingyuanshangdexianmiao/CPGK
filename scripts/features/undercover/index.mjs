@@ -33,7 +33,7 @@ async function launch() {
   const players = game.users.filter(u => u.active && !u.isGM);
   if (players.length < 3) throw new Error('至少需要 3 位在线非 GM 玩家。');
   const form = await dialog.prompt({window:{title:'谁是卧底 · 开局'},content:
-    `<label>发言模式 <select name="mode"><option value="text">文字游戏</option><option value="voice">语音游戏（自备语音）</option></select></label><label>平民词 <input name="civilian" required maxlength="80"></label><label>卧底词 <input name="spy" required maxlength="80"></label><label><input type="checkbox" name="shuffle" checked> 随机座次（取消则按名单顺序）</label><fieldset><legend>参赛玩家</legend>${players.map(u => `<label><input type="checkbox" name="players" value="${escape(u.id)}" checked> ${escape(u.name)}</label><br>`).join('')}</fieldset>`,
+    `<div class="cpgk-dialog-form"><label>发言模式 <select name="mode"><option value="text">文字游戏</option><option value="voice">语音游戏（自备语音）</option></select></label><label>平民词 <input name="civilian" required maxlength="80"></label><label>卧底词 <input name="spy" required maxlength="80"></label><label class="cpgk-check-row"><input type="checkbox" name="shuffle" checked> 随机座次（取消则按名单顺序）</label><fieldset><legend>参赛玩家</legend><div class="cpgk-dialog-options">${players.map(u => `<label class="cpgk-check-row"><input type="checkbox" name="players" value="${escape(u.id)}" checked> <span>${escape(u.name)}</span></label>`).join('')}</div></fieldset></div>`,
     ok:{label:'随机分词并开局',callback:(_event,button) => new FormData(button.form)}, rejectClose:false});
   if (!form) return;
   requireEnabled();
@@ -84,7 +84,7 @@ async function receive(req, sender) {
 
 async function offerReveal(out,next) {
     const allow = await foundry.applications.api.DialogV2.confirm({window:{title:'出局玩家查词'},
-      content:`<p>允许 ${escape(name(out))} 查看本局所有玩家各自的提示词吗？仅向该玩家发送密语。</p>`, defaultYes:false, rejectClose:false});
+      content:`<div class="cpgk-dialog-form"><p>允许 ${escape(name(out))} 查看本局所有玩家各自的提示词吗？仅向该玩家发送密语。</p></div>`, defaultYes:false, rejectClose:false});
     if (allow === true && enabled()) await chat({whisper:[out],content:'<p>主持人允许你查看本局分词，请勿转发。</p><ul>' + next.ids.map(id => `<li>${escape(name(id))}：${escape(id === next.spy ? next.spyWord : next.civilianWord)}</li>`).join('') + '</ul>'});
 }
 
@@ -120,6 +120,7 @@ export const undercover = {
     if (!b || !host?.isGM || !['speaking','voting'].includes(b.phase)) return;
     if (b.phase === 'voting' && b.liveProgress) {
       const progress = document.createElement('p');
+      progress.className = 'cpgk-card-progress';
       progress.textContent = `已收到 ${b.voted.length}/${b.alive.length} 票。`;
       el.querySelector('.message-content')?.append(progress);
     }
@@ -133,7 +134,7 @@ export const undercover = {
           const pending = b.alive.filter(id => !b.voted.includes(id));
           const offline = pending.filter(id => !game.users.get(id)?.active);
           if (!offline.length) return ui.notifications.info(`未投：${pending.map(name).join('、') || '无'}。目前没有掉线玩家。`);
-          target = await foundry.applications.api.DialogV2.prompt({window:{title:'主持投票'},content:`<p>尚未投票：${pending.map(id => escape(name(id))).join('、')}。</p><p>可等待重连，或将一名掉线玩家本次投票记为弃权；不会将其淘汰。</p><select name="absent">${offline.map(id => `<option value="${escape(id)}">${escape(name(id))}</option>`).join('')}</select>`,ok:{label:'确认记为弃权',callback:(_event,button)=>new FormData(button.form).get('absent')},rejectClose:false});
+          target = await foundry.applications.api.DialogV2.prompt({window:{title:'主持投票'},content:`<div class="cpgk-dialog-form"><p>尚未投票：${pending.map(id => escape(name(id))).join('、')}。</p><p>可等待重连，或将一名掉线玩家本次投票记为弃权；不会将其淘汰。</p><label>选择掉线玩家<select name="absent">${offline.map(id => `<option value="${escape(id)}">${escape(name(id))}</option>`).join('')}</select></label></div>`,ok:{label:'确认记为弃权',callback:(_event,button)=>new FormData(button.form).get('absent')},rejectClose:false});
           if (!target) return;
           action = 'abstain';
         }

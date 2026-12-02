@@ -10,7 +10,7 @@ export const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;
 export function summary(s, name) {
   const n = id => escape(name(id));
   const order = speakers(s);
-  const rows = ['<strong>谁是卧底</strong>'];
+  const rows = [];
   if (s.lastResult) {
     const {round, counts, eliminated} = s.lastResult;
     const result = s.lastResult.noVotes ? '没有有效票，本轮无人出局。' : eliminated ? `${n(eliminated)} 出局。` : s.runoff ? '最高票平票，进入加赛。' : '加赛再次平票，本轮无人出局。';
@@ -25,12 +25,16 @@ export function summary(s, name) {
     rows.push(`第 ${s.round} 轮${s.runoff ? ' · 平票加赛' : ''} · ${s.mode === 'text' ? '文字' : '语音'}发言顺序：${order.map(n).join(' → ')}`);
     rows.push(s.phase === 'speaking' ? `请 ${n(order[s.turn])} 描述自己的词，不要说出原词。` : `请所有存活玩家${s.runoff ? '从加赛候选人中' : ''}投给你怀疑的其他玩家。`);
   }
-  return rows.map(r => `<p>${r}</p>`).join('');
+  const mode = s.mode === 'text' ? '文字局' : '语音局';
+  const phase = s.phase === 'speaking' ? '发言中' : s.phase === 'voting' ? '投票中' : '已结束';
+  return `<article class="cpgk-chat-card cpgk-undercover-card"><header class="cpgk-card-header"><strong class="cpgk-card-title">谁是卧底</strong><span class="cpgk-card-kicker">第 ${s.round} 轮 · ${mode} · ${phase}</span></header><div class="cpgk-card-body">${rows.map(r => `<p>${r}</p>`).join('')}</div></article>`;
 }
 
 export function actions(el, b, userId, hostId, name, send) {
-  const area = el.querySelector('.message-content');
-  if (!area) return;
+  const messageContent = el.querySelector('.message-content');
+  if (!messageContent) return;
+  const area = document.createElement('div');
+  area.className = 'cpgk-chat-actions';
   const button = (label, action) => {
     const node = document.createElement('button'); node.type = 'button'; node.textContent = label;
     node.addEventListener('click', async () => { node.disabled = true; try { await action(); } finally { node.disabled = false; } });
@@ -58,4 +62,5 @@ export function actions(el, b, userId, hostId, name, send) {
     for (const id of candidates.filter(id => id !== userId)) select.add(new Option(name(id), id));
     area.append(select); button('确认投票（不可更改）', () => send('vote', select.value));
   }
+  if (area.childElementCount) messageContent.append(area);
 }

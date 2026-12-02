@@ -80,10 +80,10 @@ export function createHostedTurnGame({id,title,description,initialState,viewStat
     if (defaults.length<2) defaults=users.slice(0,2);
     const form=await foundry.applications.api.DialogV2.prompt({
       window:{title:title + ' · 选择玩家'},
-      content:'<p>选择本局两位玩家，GM 账号也可以参赛。</p><fieldset><legend>参赛玩家</legend>' +
-        users.map(user=>'<label><input type="checkbox" name="players" value="' + escape(user.id) + '" ' +
-          (defaults.includes(user)?'checked':'') + '> ' + escape(user.name) + (user.isGM?'（GM）':'') + '</label><br>').join('') +
-        '</fieldset>' + setupContent,
+      content:'<div class="cpgk-dialog-form"><p class="cpgk-dialog-intro">选择本局两位玩家，GM 账号也可以参赛。</p><fieldset><legend>参赛玩家</legend><div class="cpgk-dialog-options">' +
+        users.map(user=>'<label class="cpgk-check-row"><input type="checkbox" name="players" value="' + escape(user.id) + '" ' +
+          (defaults.includes(user)?'checked':'') + '> <span>' + escape(user.name) + (user.isGM?'（GM）':'') + '</span></label>').join('') +
+        '</div></fieldset>' + setupContent + '</div>',
       ok:{label:'开始对局',callback:(_event,button)=>new FormData(button.form)},rejectClose:false
     });
     if (!form || !enabled()) return;
@@ -109,7 +109,8 @@ export function createHostedTurnGame({id,title,description,initialState,viewStat
         root.className='cpgk-board-game cpgk-' + id;
         if (!clientState) {
           const waiting=document.createElement('p');
-          waiting.textContent=game.user.isGM?'等待 GM 开始对局。':'正在向 GM 请求当前对局……';
+          waiting.className='cpgk-waiting';
+          waiting.textContent=game.user.isGM?'从游戏页面启动一局后，棋盘会显示在这里。':'正在向 GM 请求当前对局……';
           root.append(waiting);
         } else renderBoard(root,{state:clientState,players:room?.players??[],viewerId:game.user.id,roomId:room?.id,sendAction,refresh:()=>this.render()});
         return root;
@@ -121,7 +122,7 @@ export function createHostedTurnGame({id,title,description,initialState,viewStat
   return {
     id,title,description,start,
     renderPanel(container) {
-      const open=document.createElement('button'); open.type='button'; open.textContent='打开棋盘';
+      const open=document.createElement('button'); open.type='button'; open.className='cpgk-primary-button'; open.textContent='打开棋盘';
       open.addEventListener('click',()=>{void appButton().render({force:true});void requestRoom();});
       container.append(open);
     },

@@ -97,7 +97,7 @@ async function createRound() {
   const dialog = foundry.applications.api.DialogV2;
   const form = await dialog.prompt({
     window: { title: '你画我猜 · 开始本轮' },
-    content: `<label>游戏方式 <select name="mode"><option value="text">文字游戏</option><option value="voice">语音游戏</option></select></label><label>选择画手 <select name="drawer" required>${players.map(user => `<option value="${escape(user.id)}">${escape(user.name)}</option>`).join('')}</select></label>`,
+    content: `<div class="cpgk-dialog-form"><label>游戏方式 <select name="mode"><option value="text">文字游戏</option><option value="voice">语音游戏</option></select></label><label>选择画手 <select name="drawer" required>${players.map(user => `<option value="${escape(user.id)}">${escape(user.name)}</option>`).join('')}</select></label><p class="cpgk-dialog-help">猜题玩家都可以参与。画手会私下收到题目。</p></div>`,
     ok: { label: '开始本轮', callback: (_event, button) => new FormData(button.form) },
     rejectClose: false
   });
@@ -110,7 +110,7 @@ async function createRound() {
   const id = foundry.utils.randomID();
   const participants = players.filter(user => user.id !== drawerId).map(user => user.id);
   await ChatMessage.create({
-    content: `<p>你是本轮画手，请用 CanvasScribble 在画布上画出题目：</p><h2>${escape(word)}</h2>`,
+    content: `<article class="cpgk-chat-card cpgk-drawing-card"><header class="cpgk-card-header"><strong class="cpgk-card-title">你是画手</strong><span class="cpgk-card-kicker">仅自己可见</span></header><p>请用 CanvasScribble 在画布上画出题目：</p><h2>${escape(word)}</h2></article>`,
     whisper: [drawerId],
     speaker: { alias: '你画我猜' }
   });
@@ -118,7 +118,7 @@ async function createRound() {
     ? '本轮为语音游戏：请通过语音讨论。'
     : '本轮为文字游戏：聊天栏可自由讨论；聊天内容不作答案，只有下方提交的答案参与判定。';
   const board = await ChatMessage.create({
-    content: `<p>${escape(drawer.name)} 开始作画！${modeHint}</p><p>每位猜题玩家只能提交一次最终答案。</p>`,
+    content: `<article class="cpgk-chat-card cpgk-drawing-card"><header class="cpgk-card-header"><strong class="cpgk-card-title">你画我猜</strong><span class="cpgk-card-kicker">${form.get('mode') === 'voice' ? '语音局' : '文字局'}</span></header><p><strong>${escape(drawer.name)}</strong> 开始作画。</p><p>${modeHint}</p><p>每位猜题玩家只能提交一次最终答案。</p></article>`,
     speaker: { alias: '你画我猜' },
     flags: { [MODULE]: { [CARD]: { id, mode: form.get('mode'), drawerId, hostId: game.user.id, participants, submitted: [], status: 'active' } } }
   });
@@ -141,7 +141,7 @@ async function finishTimeout() {
   const message = game.messages.get(finished.boardId);
   if (message) await message.update({ [`flags.${MODULE}.${CARD}.status`]: 'timeout' });
   clearRound();
-  await ChatMessage.create({ content: `本轮时间到，无人猜中。答案是「${escape(finished.word)}」。`, speaker: { alias: '你画我猜' } });
+  await ChatMessage.create({ content: `<article class="cpgk-chat-card cpgk-drawing-card"><strong>本轮时间到</strong><p>无人猜中，答案是「${escape(finished.word)}」。</p></article>`, speaker: { alias: '你画我猜' } });
 }
 
 async function receiveSubmission(message, sender) {
@@ -170,13 +170,13 @@ async function receiveSubmission(message, sender) {
   } else clearRound();
 
   if (correct) {
-    await ChatMessage.create({ content: `${escape(player.name)} 猜对了！答案是「${escape(word)}」。`, speaker: { alias: '你画我猜' } });
+    await ChatMessage.create({ content: `<article class="cpgk-chat-card cpgk-drawing-card"><strong>${escape(player.name)} 猜对了！</strong><p>答案是「${escape(word)}」。</p></article>`, speaker: { alias: '你画我猜' } });
     return;
   }
   try {
-    await ChatMessage.create({ content: '本次最终答案不正确。', whisper: [sender], speaker: { alias: '你画我猜' } });
+    await ChatMessage.create({ content: '<article class="cpgk-chat-card cpgk-drawing-card"><p>本次最终答案不正确。</p></article>', whisper: [sender], speaker: { alias: '你画我猜' } });
   } finally {
-    if (status === 'missed') await ChatMessage.create({ content: `所有玩家都已提交，本轮无人猜中。答案是「${escape(word)}」。`, speaker: { alias: '你画我猜' } });
+    if (status === 'missed') await ChatMessage.create({ content: `<article class="cpgk-chat-card cpgk-drawing-card"><strong>本轮结束</strong><p>所有玩家都已提交，无人猜中。答案是「${escape(word)}」。</p></article>`, speaker: { alias: '你画我猜' } });
   }
 }
 

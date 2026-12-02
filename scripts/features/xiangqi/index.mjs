@@ -7,10 +7,12 @@ function button(text,fn,disabled=false){
 }
 function renderBoard(container,{state,players,viewerId,roomId,sendAction}) {
   if(selectedRoom!==roomId){selectedRoom=roomId;selectedSquare=null;}
-  const title=document.createElement('h3');title.textContent='楚河汉界';
+  const title=document.createElement('h3');title.className='cpgk-game-title';title.textContent='楚河汉界';
   const names=players.map(id=>game.users.get(id)?.name??id);
   const viewerSide=players.indexOf(viewerId)===0?'red':players.indexOf(viewerId)===1?'black':null;
-  const status=document.createElement('p');status.className='cpgk-xiangqi-status';
+  const status=document.createElement('p');status.className='cpgk-game-status';
+  status.setAttribute('role','status');status.setAttribute('aria-live','polite');
+  status.classList.add(state.phase==='finished'?'is-finished':state.check?'is-warning':'is-active');
   status.textContent=state.phase==='finished'
     ? state.winner==='red'?'红方获胜 · '+state.message:'黑方获胜 · '+state.message
     : state.message+(state.check?'（被将军）':'')+' · 红方 '+(names[0]??'')+' / 黑方 '+(names[1]??'')+(viewerSide?' · 你执'+(viewerSide==='red'?'红':'黑'):' · 观战');

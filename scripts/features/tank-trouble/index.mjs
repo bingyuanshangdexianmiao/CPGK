@@ -196,7 +196,7 @@ async function launch() {
   if (users.length < 2) throw new Error('至少需要两个在线参赛账号。');
   const form = await foundry.applications.api.DialogV2.prompt({
     window: {title: '坦克动荡 · PvP 开局'},
-    content: `<p>选择 2 至 5 名参赛账号；GM 也可以参赛。支持键盘和鼠标驾驶，子弹会在迷宫墙壁间反弹。</p><fieldset><legend>玩家</legend>${users.map((user, index) => `<label><input type="checkbox" name="players" value="${escape(user.id)}" ${index < 5 ? 'checked' : ''}> ${escape(user.name)}${user.isGM ? '（GM）' : ''}</label><br>`).join('')}</fieldset>`,
+    content: `<div class="cpgk-dialog-form"><p class="cpgk-dialog-intro">选择 2 至 5 名参赛账号，GM 也可以加入。子弹会在迷宫墙壁间反弹。</p><fieldset><legend>参赛玩家</legend><div class="cpgk-dialog-options">${users.map((user, index) => `<label class="cpgk-check-row"><input type="checkbox" name="players" value="${escape(user.id)}" ${index < 5 ? 'checked' : ''}> <span>${escape(user.name)}${user.isGM ? '（GM）' : ''}</span></label>`).join('')}</div></fieldset></div>`,
     ok: {label: '开始对战', callback: (_event, button) => new FormData(button.form)},
     rejectClose: false
   });
@@ -279,16 +279,22 @@ function createGameWindow() {
       }
       const root = document.createElement('section');
       root.className = 'cpgk-tank-game';
-      if (!match) { root.textContent = '等待 GM 开始对局。'; return root; }
+      if (!match) { root.classList.add('cpgk-waiting'); root.textContent = game.user.isGM ? '从游戏页面启动一局后，对战场地会显示在这里。' : '等待 GM 开始对局。'; return root; }
       const status = document.createElement('p');
+      status.className = 'cpgk-game-status';
+      status.setAttribute('role', 'status');
+      status.setAttribute('aria-live', 'polite');
+      status.classList.add(match.phase === 'playing' ? 'is-active' : 'is-finished');
       status.textContent = match.phase === 'playing'
         ? (match.tanks[game.user.id] ? '你已入场，请选择操控方式。' : '观战中。')
         : `对局结束 · ${match.winner ? `${match.tanks[match.winner]?.name} 获胜` : '平局'}`;
       const controls = document.createElement('label');
+      controls.className = 'cpgk-tank-toolbar';
       controls.textContent = '驾驶方式 ';
       const select = document.createElement('select');
       select.innerHTML = '<option value="keyboard">键盘：方向键/WASD 转向行驶，空格开火</option><option value="mouse">鼠标：指向目的地驾驶，点击开火</option>';
-      select.value = localStorage.getItem('CPGK.tank-trouble.mode') ?? 'keyboard';
+      const savedMode = localStorage.getItem('CPGK.tank-trouble.mode');
+      select.value = savedMode === 'mouse' ? 'mouse' : 'keyboard';
       select.addEventListener('change', () => localStorage.setItem('CPGK.tank-trouble.mode', select.value));
       controls.append(select);
       const canvas = document.createElement('canvas');
@@ -296,7 +302,10 @@ function createGameWindow() {
       canvas.height = match.height;
       canvas.tabIndex = 0;
       canvas.setAttribute('aria-label', '坦克动荡迷宫');
-      root.append(status, controls, canvas);
+      const help = document.createElement('p');
+      help.className = 'cpgk-tank-help';
+      help.textContent = '键盘模式：先点击场地，再用方向键或 WASD 行驶，空格开火。鼠标模式：移动指针驾驶，点击场地开火。';
+      root.append(status, controls, canvas, help);
       requestAnimationFrame(() => draw(canvas));
       canvas.addEventListener('pointermove', event => {
         const rect = canvas.getBoundingClientRect();
@@ -402,9 +411,11 @@ export const tankTrouble = {
   start: launch,
   renderPanel(container) {
     const description = document.createElement('p');
+    description.className = 'cpgk-game-note';
     description.textContent = 'PvP 自由混战，支持 2 至 5 个在线账号，GM 也可以参赛。键盘驾驶使用方向键或 WASD 转向行驶、空格开火；鼠标驾驶时移动鼠标指向目的地、点击开火。';
     const open = document.createElement('button');
     open.type = 'button';
+    open.className = 'cpgk-primary-button';
     open.textContent = '打开对战场地';
     open.addEventListener('click', () => {
       void createGameWindow().render({force: true});
