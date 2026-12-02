@@ -1,11 +1,6 @@
 .cpgk-board-controls,.cpgk-fleet-controls{display:flex;flex-wrap:wrap;justify-content:center;gap:.45rem;margin:.5rem 0}
 .cpgk-board-controls button,.cpgk-fleet-controls button,.cpgk-fleet-controls select{min-height:2rem}
 .cpgk-game-note{max-width:42rem;font-size:.9rem;text-align:center}
-.cpgk-xiangqi-board{display:grid;grid-template-columns:repeat(9,minmax(2rem,2.5rem));grid-template-rows:repeat(10,minmax(2rem,2.5rem));gap:0;max-width:100%;background:#e6c98e;border:1px solid #74552e}
-.cpgk-xiangqi-square{min-width:0;padding:0;border:0;background:transparent;font-size:1.55rem;line-height:1;cursor:pointer}
-.cpgk-xiangqi-square.is-red{color:#a52117;text-shadow:0 0 1px #fff}.cpgk-xiangqi-square.is-black{color:#24211d;text-shadow:0 0 1px #fff}
-.cpgk-xiangqi-square.is-selected,.cpgk-chess-square.is-selected{background:#fff7a8!important}.cpgk-xiangqi-square.is-legal,.cpgk-chess-square.is-legal{box-shadow:inset 0 0 0 3px #7ba76c}
-.cpgk-xiangqi-river{font-weight:700;letter-spacing:.2rem;color:#744922}.cpgk-xiangqi-help{max-width:36rem;font-size:.9rem}
 .cpgk-go-board{display:grid;grid-template-columns:repeat(var(--go-size),minmax(0,1fr));width:min( min(82vw,34rem),100%);aspect-ratio:1;background:#d7a95c;padding:1.2%;border:1px solid #754b22}
 .cpgk-go-point{position:relative;min-width:0;min-height:0;padding:0;border:0;border-radius:0;background:transparent}
 .cpgk-go-point::before{content:"";position:absolute;left:50%;top:50%;width:1px;height:1px;background:#422f1b;transform:translate(-50%,-50%);box-shadow:0 0 0 100vmax transparent;pointer-events:none}
@@ -17,7 +12,9 @@
 .cpgk-battleship-cell{min-width:0;min-height:0;padding:0;border:1px solid #50758a;background:#c8e0e7;font-size:1rem;line-height:1}
 .cpgk-battleship-cell.is-ship{background:#687d84}.cpgk-battleship-cell.is-hit{background:#d45b4c;color:white;font-weight:bold}.cpgk-battleship-cell.is-miss{color:#315d77}
 .cpgk-battleship-grid.is-target .cpgk-battleship-cell:not(.is-hit):not(.is-miss):hover{background:#a8ced8}
-.cpgk-battleship-grid{display:grid;grid-template-columns:repeat(10,minmax(1.45rem,2.25rem));grid-template-rows:repeat(10,minmax(1.45rem,2.25rem));margin:.25rem auto .75rem}
-.cpgk-battleship-cell{min-width:0;min-height:0;padding:0;border:1px solid #50758a;background:#c8e0e7;font-size:1rem;line-height:1}
-.cpgk-battleship-cell.is-ship{background:#687d84}.cpgk-battleship-cell.is-hit{background:#d45b4c;color:white;font-weight:bold}.cpgk-battleship-cell.is-miss{color:#315d77}
-.cpgk-battleship-grid.is-target .cpgk-battleship-cell:not(.is-hit):not(.is-miss):hover{background:#a8ced8}
+.cpgk-chess-board{display:grid;grid-template-columns:repeat(8,minmax(2rem,3.25rem));grid-template-rows:repeat(8,minmax(2rem,3.25rem));width:min(88vw,28rem);aspect-ratio:1;border:1px solid #42342a}
+.cpgk-chess-square{min-width:0;min-height:0;padding:0;border:0;font-family:serif;font-size:clamp(1.35rem,5vw,2.5rem);line-height:1}
+.cpgk-chess-square.is-light{background:#f1dfbd}.cpgk-chess-square.is-dark{background:#98704f}
+.cpgk-chess-square.piece-white{color:#fff;text-shadow:0 1px 2px #111,1px 0 1px #222,-1px 0 1px #222}
+.cpgk-chess-square.piece-black{color:#1d1b19;text-shadow:0 1px 1px #fff}
+@media(max-width:520px){.cpgk-xiangqi-board{grid-template-columns:repeat(9,minmax(1.7rem,2rem));grid-template-rows:repeat(10,minmax(1.7rem,2rem))}.cpgk-battleship-grid{grid-template-columns:repeat(10,minmax(1.25rem,1.65rem));grid-template-rows:repeat(10,minmax(1.25rem,1.65rem))}}
